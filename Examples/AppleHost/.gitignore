@@ -1,0 +1,4 @@
+/.build/
+/AppleHost.xcodeproj/
+/Scene/.godot/
+/Scene/*.gd.uid

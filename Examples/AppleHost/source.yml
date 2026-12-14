@@ -1,0 +1,9 @@
+include: [project.yml]
+packages:
+  SwiftGodot:
+    path: ../../../SwiftGodot
+targets:
+  AppleHost:
+    dependencies:
+      - package: SwiftGodot
+        product: SwiftGodot

@@ -1,0 +1,10 @@
+include: [project.yml]
+packages:
+  SwiftGodotBinary:
+    url: https://github.com/migueldeicaza/SwiftGodotBinary
+    exactVersion: 0.99.2
+targets:
+  AppleHost:
+    dependencies:
+      - package: SwiftGodotBinary
+        product: SwiftGodot
