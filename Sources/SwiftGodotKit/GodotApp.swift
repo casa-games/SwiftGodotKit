@@ -23,6 +23,11 @@ public final class GodotAppViewHandle {
         self.app = app
     }
 
+    fileprivate func invalidate() {
+        app = nil
+        viewId = nil
+    }
+
     public func pause() {
         app?.pause()
     }
@@ -59,6 +64,7 @@ private struct ViewCallback {
     let viewId: Int64
     let onReady: (@MainActor (GodotAppViewHandle) -> Void)?
     let onMessage: (@MainActor (VariantDictionary) -> Void)?
+    let onDetach: (@MainActor () -> Void)?
     var didSendReady = false
 }
 
@@ -72,21 +78,28 @@ public class GodotApp: ObservableObject {
     let displayDriver: String
     let extraArgs: [String]
     let maxTouchCount = 32
-    @ObservationIgnored var pendingStart = Set<TTGodotAppView>()
-    @ObservationIgnored var pendingLayout = Set<TTGodotAppView>()
-    @ObservationIgnored var pendingWindow = Set<TTGodotWindow>()
+    // Views retain the app. Queuing them strongly would keep a failed launch alive.
+    @ObservationIgnored private let pendingStart = NSHashTable<TTGodotAppView>.weakObjects()
+    @ObservationIgnored private let pendingLayout = NSHashTable<TTGodotAppView>.weakObjects()
+    @ObservationIgnored private let pendingWindow = NSHashTable<TTGodotWindow>.weakObjects()
+    @ObservationIgnored private var isStarting = false
+    @ObservationIgnored private var isStopping = false
+    @ObservationIgnored private var stopRequested = false
+    @ObservationIgnored private var callDepth = 0
+    @ObservationIgnored private var pendingMessages: [UUID: VariantDictionary] = [:]
 
     #if os(macOS)
     internal let appDelegate: GodotAppDelegate
     #endif
 
     #if os(iOS)
+    @ObservationIgnored let windows = NSHashTable<TTGodotWindow>.weakObjects()
     @ObservationIgnored var touches: [UITouch?] = []
     @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []
     #endif
     
     /// The Godot instance for this host, if it was successfully created
-    @ObservationIgnored public private(set) var instance: GodotInstance?
+    @ObservationIgnored private(set) var instance: GodotInstance?
     @ObservationIgnored public private(set) var isPaused = false
     @ObservationIgnored public private(set) var isDrawing = true
     @ObservationIgnored private var hostBridge: SwiftGodotHostBridge?
@@ -165,33 +178,43 @@ public class GodotApp: ObservableObject {
         #endif
     }
 
-    public func startPending() {
+    func startPending() {
         guard instance != nil else { return }
 
-        for view in pendingStart {
+        let starts = pendingStart.allObjects
+        pendingStart.removeAllObjects()
+        for view in starts where !stopRequested {
             view.startGodotInstance()
         }
-        pendingStart.removeAll()
 
-        for view in pendingLayout {
+        let layouts = pendingLayout.allObjects
+        pendingLayout.removeAllObjects()
+        for view in layouts {
 #if os(macOS)
             view.needsLayout = true
 #else
             view.setNeedsLayout()
 #endif
         }
-        pendingLayout.removeAll()
 
         drainPendingWindows()
     }
 
     @discardableResult
     public func start() -> Bool {
+        guard !isStarting, !isStopping, !stopRequested else { return false }
+        isStarting = true
+        defer { isStarting = false }
+        performEngineCall { startEngine() }
+        return instance != nil
+    }
+
+    private func startEngine() {
         if instance != nil {
             if isPaused {
                 resume()
             }
-            return true
+            return
         }
 
         #if os(iOS)
@@ -200,9 +223,10 @@ public class GodotApp: ObservableObject {
         let scene = normalizedScene(launchSceneOverride)
         let sourcePath = normalizedPath(launchSourceOverride) ?? path
         guard let startupSource = validateStartupSource(sourcePath: sourcePath, scene: scene) else {
-            return false
+            return
         }
 
+        guard !stopRequested else { return }
         var args: [String] = []
         switch startupSource {
         case .directory(let directory):
@@ -245,7 +269,7 @@ public class GodotApp: ObservableObject {
                     )
                 )
             )
-            return false
+            return
         }
         isPaused = false
         Logger.App.info("GodotApp.start created instance. isStarted=\(instance.isStarted())")
@@ -254,43 +278,71 @@ public class GodotApp: ObservableObject {
         NSApplication.shared.delegate = appDelegate
 #endif
 
+        guard !stopRequested else { return }
         startPending()
         pollBridgeAndReadiness()
-        
-        return true
     }
 
+    /// Finish an active Swift/native call before destroying the objects it still uses.
+    /// Main-actor isolation alone does not prevent synchronous callbacks from reentering stop().
+    func performEngineCall(_ body: () -> Void) {
+        guard !isStopping, !stopRequested else { return }
+        callDepth += 1
+        defer {
+            callDepth -= 1
+            if callDepth == 0 && stopRequested { stop() }
+        }
+        body()
+    }
+
+    /// Detach views and release queued native values while the engine can still free them.
     public func stop() {
-        guard let instance else { return }
-        Logger.App.info("GodotApp.stop destroying GodotInstance")
-        self.instance = nil
+        guard !isStopping else { return }
+        guard callDepth == 0 else {
+            stopRequested = true
+            return
+        }
+        isStopping = true
+        stopRequested = false
+        defer { isStopping = false }
+        let engine = instance
+        instance = nil
         let wasAttached = hostBridge != nil
         hostBridge?.onMessageToHost = nil
         hostBridge = nil
-        pendingStart.removeAll()
-        pendingLayout.removeAll()
-        pendingWindow.removeAll()
-        GodotInstance.destroy(instance: instance)
+        pendingMessages.removeAll()
+        pendingStart.removeAllObjects()
+        pendingLayout.removeAllObjects()
+        pendingWindow.removeAllObjects()
+        for id in Array(callbacks.keys) { unregisterViewCallbacks(id: id) }
+        #if os(iOS)
+        touches.removeAll()
+        for window in windows.allObjects { window.detachFromEngine() }
+        #endif
+        if let engine { GodotInstance.destroy(instance: engine) }
+        isPaused = false
+        isDrawing = true
         if wasAttached {
             emitRuntimeEvent(.bridge(GodotBridgeEvent(state: .detached)))
         }
-        isPaused = false
-        isDrawing = true
+        runtimeEventHandlers.removeAll()
     }
 
     public func pause() {
         guard let instance else { return }
-        if !isPaused {
-            instance.pause()
+        performEngineCall {
+            guard !isPaused else { return }
             isPaused = true
+            instance.pause()
         }
     }
 
     public func resume() {
         guard let instance else { return }
-        if isPaused {
-            instance.resume()
+        performEngineCall {
+            guard isPaused else { return }
             isPaused = false
+            instance.resume()
         }
     }
 
@@ -319,7 +371,7 @@ public class GodotApp: ObservableObject {
         }
         guard instance.isStarted() else { return }
 
-        block()
+        performEngineCall(block)
     }
 
     #if os(iOS)
@@ -407,15 +459,24 @@ public class GodotApp: ObservableObject {
     }
 
     func queueStart(_ godotAppView: TTGodotAppView) {
-        pendingStart.insert(godotAppView)
+        pendingStart.add(godotAppView)
     }
 
     func queueLayout(_ godotAppView: TTGodotAppView) {
-        pendingLayout.insert(godotAppView)
+        pendingLayout.add(godotAppView)
     }
 
     func queueGodotWindow(_ godotWindow: TTGodotWindow) {
-        pendingWindow.insert(godotWindow)
+        pendingWindow.add(godotWindow)
+    }
+
+    func removePendingView(_ view: TTGodotAppView) {
+        pendingStart.remove(view)
+        pendingLayout.remove(view)
+    }
+
+    func removePendingWindow(_ window: TTGodotWindow) {
+        pendingWindow.remove(window)
     }
 
     public func configureLaunch(source: String? = nil, scene: String? = nil) {
@@ -435,21 +496,23 @@ public class GodotApp: ObservableObject {
     func registerViewCallbacks(
         handle: GodotAppViewHandle,
         onReady: (@MainActor (GodotAppViewHandle) -> Void)?,
-        onMessage: (@MainActor (VariantDictionary) -> Void)?
+        onMessage: (@MainActor (VariantDictionary) -> Void)?,
+        onDetach: (@MainActor () -> Void)? = nil
     ) -> UUID {
         let viewId = nextViewId
         nextViewId += 1
         handle.viewId = viewId
 
         let id = UUID()
-        callbacks[id] = ViewCallback(handle: handle, viewId: viewId, onReady: onReady, onMessage: onMessage)
+        callbacks[id] = ViewCallback(handle: handle, viewId: viewId, onReady: onReady, onMessage: onMessage, onDetach: onDetach)
         notifyReadyIfPossible(for: id)
         return id
     }
 
     func unregisterViewCallbacks(id: UUID?) {
-        guard let id else { return }
-        callbacks[id] = nil
+        guard let id, let entry = callbacks.removeValue(forKey: id) else { return }
+        entry.handle.invalidate()
+        entry.onDetach?()
     }
 
     @discardableResult
@@ -465,23 +528,24 @@ public class GodotApp: ObservableObject {
     }
 
     func emitRuntimeEvent(_ event: GodotAppEvent) {
-        // A handler can unregister itself while receiving this event.
-        for handler in Array(runtimeEventHandlers.values) {
-            handler(event)
+        // Snapshot IDs, not closures. A handler may revoke another subscription.
+        for id in Array(runtimeEventHandlers.keys) where !stopRequested {
+            runtimeEventHandlers[id]?(event)
         }
     }
 
     func pollBridgeAndReadiness() {
+        guard !stopRequested else { return }
         drainPendingWindows()
         _ = ensureHostBridgeAttached()
         notifyReadyIfPossible()
     }
 
     private func drainPendingWindows() {
-        guard !pendingWindow.isEmpty else { return }
-        let windows = pendingWindow
-        pendingWindow.removeAll()
-        for window in windows {
+        guard pendingWindow.count > 0 else { return }
+        let windows = pendingWindow.allObjects
+        pendingWindow.removeAllObjects()
+        for window in windows where !stopRequested {
             window.initGodotWindow()
         }
     }
@@ -519,7 +583,7 @@ public class GodotApp: ObservableObject {
         DispatchQueue.main.async { [weak self, weak instance] in
             guard let self, let instance, self.instance === instance,
                   let current = self.callbacks[id] else { return }
-            current.onReady?(current.handle)
+            self.performEngineCall { current.onReady?(current.handle) }
         }
     }
 
@@ -530,12 +594,19 @@ public class GodotApp: ObservableObject {
                   targetViewId == nil || callback.viewId == targetViewId else { return nil }
             return id
         }
-        guard let instance, !recipients.isEmpty else { return }
+        guard instance != nil, !recipients.isEmpty else { return }
 
-        DispatchQueue.main.async { [weak self, weak instance] in
-            guard let self, let instance else { return }
-            for id in recipients where self.instance === instance {
-                self.callbacks[id]?.onMessage?(message)
+        // The queued closure owns only a token. stop() drops the native dictionary
+        // before shutdown even if the main queue has not yet delivered this message.
+        let token = UUID()
+        pendingMessages[token] = message
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.performEngineCall {
+                guard let payload = self.pendingMessages.removeValue(forKey: token) else { return }
+                for id in recipients where !self.stopRequested {
+                    self.callbacks[id]?.onMessage?(payload)
+                }
             }
         }
     }
@@ -547,7 +618,7 @@ public class GodotApp: ObservableObject {
         }
         let root = sceneTree.root
 
-        if let hostBridge, hostBridge.getParent() != nil {
+        if let hostBridge, hostBridge.handle != nil, hostBridge.getParent() != nil {
             return hostBridge
         }
 
@@ -720,7 +791,7 @@ public class GodotApp: ObservableObject {
     #if os(iOS)
     func getTouchId(touch: UITouch) -> Int {
         var first = -1
-        for i in 0 ... maxTouchCount - 1 {
+        for i in touches.indices {
             if first == -1 && touches[i] == nil {
                 first = i;
                 continue;

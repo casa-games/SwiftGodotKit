@@ -115,3 +115,21 @@ separate integration testing.
   resolved at startup. Cached method handles expire at shutdown. The
   extension callbacks and UIKit lifecycle handlers check main-actor isolation
   at their synchronous boundaries.
+
+## Host and view lifetime
+
+Use `GodotApp.start()` and `GodotApp.stop()` to own the embedded engine. The raw
+instance, creation and destruction functions are now module-internal. Starting
+an active app returns its existing start status and resumes a paused instance.
+A recursive start during startup or teardown returns false.
+
+Use pause and resume for temporary interruptions. Removing a view invalidates
+its handle. An invalid handle cannot send messages or change another view's
+drawing state. Keep engine-backed values inside the engine lifetime.
+
+An explicit stop cancels pending delivery, disconnects view callbacks, releases
+touches, invalidates display links and clears event subscriptions. Calling stop
+from a host callback defers destruction until the outermost engine operation
+returns. Register fresh handlers if retrying after a failed startup and stop.
+Removing and recreating a native engine inside the same process still needs
+dedicated integration testing.

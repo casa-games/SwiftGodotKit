@@ -123,10 +123,7 @@ public class UIGodotAppView: UIView {
     }
     
     func resizeWindow() {
-        guard let embedded else {
-            logger.error("UIGodotApPView.resizeWindow invoked with no embedded window")
-            return
-        }
+        guard app?.instance != nil, let embedded else { return }
         
         DisplayServerAppleEmbeddedBridge.resizeWindow(
             embedded,
@@ -165,6 +162,10 @@ public class UIGodotAppView: UIView {
         guard let app else {
             return
         }
+        app.performEngineCall { bindRenderingLayer(to: app) }
+    }
+
+    private func bindRenderingLayer(to app: GodotApp) {
         if renderingLayer == nil {
             commonInit()
         }
@@ -348,8 +349,6 @@ public class UIGodotAppView: UIView {
     }
     
     public override func removeFromSuperview() {
-        displayLink?.invalidate()
-        displayLink = nil
         unregisterCallbacks()
         super.removeFromSuperview()
     }
@@ -366,10 +365,9 @@ public class UIGodotAppView: UIView {
 
     @objc
     func iterate() {
-        if let app, (app.isPaused || !app.isDrawing) {
-            return
-        }
-        if let instance = app?.instance, instance.isStarted() {
+        guard let app, !app.isPaused, app.isDrawing else { return }
+        app.performEngineCall {
+            guard let instance = app.instance, instance.isStarted() else { return }
             if let renderingLayer {
                 let layerPointer = Unmanaged.passUnretained(renderingLayer).toOpaque()
                 libgodot.libgodot_ios_start_rendering_layer(layerPointer)
@@ -378,7 +376,7 @@ public class UIGodotAppView: UIView {
             } else {
                 _ = instance.iteration()
             }
-            app?.pollBridgeAndReadiness()
+            app.pollBridgeAndReadiness()
         }
     }
 }
@@ -415,6 +413,9 @@ private extension UIGodotAppView {
                 },
                 onMessage: { [weak self] message in
                     self?.onMessage?(message)
+                },
+                onDetach: { [weak self] in
+                    self?.detachFromEngine()
                 }
             )
             callbackToken = token
@@ -422,7 +423,16 @@ private extension UIGodotAppView {
     }
 
     func unregisterCallbacks() {
+        callbackApp?.removePendingView(self)
         callbackApp?.unregisterViewCallbacks(id: callbackToken)
+        detachFromEngine()
+    }
+
+    func detachFromEngine() {
+        displayLink?.invalidate()
+        displayLink = nil
+        embedded = nil
+        didEmitDisplayServerNotEmbeddedWarning = false
         callbackToken = nil
         callbackApp = nil
     }

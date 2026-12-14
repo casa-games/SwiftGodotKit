@@ -46,7 +46,12 @@ public class UIGodotWindow: UIView {
     
     var callback: ((SwiftGodot.Window)->())?
     var node: String?
-    var app: GodotApp?
+    var app: GodotApp? {
+        didSet {
+            oldValue?.windows.remove(self)
+            app?.windows.add(self)
+        }
+    }
     var inited = false
     private var ownsSubwindow = false
     private var didLogMissingNamedWindow = false
@@ -84,8 +89,19 @@ public class UIGodotWindow: UIView {
         windowLayer?.removeFromSuperlayer()
     }
     
+    func detachFromEngine() {
+        embedded = nil
+        clearBinding(removeOwnedWindow: false)
+        didLogMissingNamedWindow = false
+        didLogMissingSetNativeSurface = false
+    }
+
     func initGodotWindow() {
         guard let app else { return }
+        app.performEngineCall { bindWindow(to: app) }
+    }
+
+    private func bindWindow(to app: GodotApp) {
         if windowLayer == nil {
             commonInit()
         }
@@ -267,6 +283,7 @@ public class UIGodotWindow: UIView {
     }
     
     public override func removeFromSuperview() {
+        app?.removePendingWindow(self)
         clearBinding(removeOwnedWindow: true)
         embedded = nil
         super.removeFromSuperview()
@@ -420,7 +437,7 @@ public class UIGodotWindow: UIView {
     }
 
     private func isBoundWindowAlive() -> Bool {
-        guard let boundWindowInstanceId else { return false }
+        guard app?.instance != nil, let boundWindowInstanceId else { return false }
         return GD.isInstanceIdValid(id: boundWindowInstanceId)
     }
 }
