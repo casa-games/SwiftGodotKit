@@ -1,25 +1,16 @@
-// swift-tools-version: 6.4
+// swift-tools-version: 6.4.2
 import PackageDescription
-
-// Select a single bindings provider for the entire application graph.
-// This local checkout defaults to the Swift 6 bindings, including in Xcode
-// opened from Finder. Opt into the precompiled baseline explicitly.
-let fromSource = Context.environment["SWIFTGODOT_FROM_SOURCE"] != "0"
 
 let package = Package(
     name: "SwiftGodotKit",
-    platforms: [.iOS(.v17)],
+    platforms: [.iOS("27.2")],
     products: [.library(name: "SwiftGodotKit", targets: ["SwiftGodotKit"])],
-    dependencies: [
-        fromSource
-            ? .package(path: "../SwiftGodot")
-            : .package(url: "https://github.com/migueldeicaza/SwiftGodotBinary", exact: "0.99.2")
-    ],
+    dependencies: [.package(path: "../SwiftGodot")],
     targets: [
         .target(
             name: "SwiftGodotKit",
             dependencies: [
-                .product(name: "SwiftGodot", package: fromSource ? "SwiftGodot" : "SwiftGodotBinary"),
+                .product(name: "SwiftGodot", package: "SwiftGodot"),
                 "libgodot", "apple_plugin_stubs", "ios_libgodot"
             ],
             swiftSettings: [

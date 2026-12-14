@@ -17,6 +17,8 @@ settings:
     MARKETING_VERSION: 0.1.0
     CURRENT_PROJECT_VERSION: "1"
 packages:
+  SwiftGodot:
+    path: ../../../SwiftGodot
   SwiftGodotKit:
     path: ../..
 targets:
@@ -36,6 +38,8 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
     dependencies:
       - package: SwiftGodotKit
+      - package: SwiftGodot
+        product: SwiftGodot
   SignalTests:
     type: bundle.ui-testing
     platform: iOS
