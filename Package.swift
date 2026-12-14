@@ -29,6 +29,11 @@ let package = Package(
             publicHeadersPath: "include",
             cxxSettings: [.treatAllWarnings(as: .error)]
         ),
+        .testTarget(
+            name: "SwiftGodotKitTests",
+            dependencies: ["SwiftGodotKit"],
+            swiftSettings: [.treatAllWarnings(as: .error)]
+        ),
         .systemLibrary(name: "libgodot"),
         .binaryTarget(name: "ios_libgodot", path: "libgodot.xcframework")
     ],

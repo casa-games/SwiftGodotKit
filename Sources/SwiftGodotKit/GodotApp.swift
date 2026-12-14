@@ -32,13 +32,13 @@ public final class GodotAppViewHandle {
     }
 
     public func getRoot() -> Node? {
-        guard let sceneTree = Engine.getMainLoop() as? SceneTree else { return nil }
+        guard let instance = app?.instance, instance.isStarted(),
+              let sceneTree = Engine.getMainLoop() as? SceneTree else { return nil }
         return sceneTree.root
     }
 
     public func isReady() -> Bool {
-        guard let app, let instance = app.instance, instance.isStarted() else { return false }
-        return getRoot() != nil
+        getRoot() != nil
     }
 
     public func emitMessage(_ message: VariantDictionary) {
@@ -86,7 +86,7 @@ public class GodotApp: ObservableObject {
     #endif
     
     /// The Godot instance for this host, if it was successfully created
-    @ObservationIgnored public var instance: GodotInstance?
+    @ObservationIgnored public private(set) var instance: GodotInstance?
     @ObservationIgnored public private(set) var isPaused = false
     @ObservationIgnored public private(set) var isDrawing = true
     @ObservationIgnored private var hostBridge: SwiftGodotHostBridge?
@@ -231,8 +231,7 @@ public class GodotApp: ObservableObject {
             args.append(scene)
         }
         args.append(contentsOf: extraArgs)
-        Logger.App.info("GodotApp.start path=\(self.path, privacy: .public)")
-        Logger.App.info("GodotApp.start args=\(args.joined(separator: " "), privacy: .public)")
+        Logger.App.info("GodotApp.start renderer=\(self.renderingMethod, privacy: .public)")
 
         instance = GodotInstance.create(args: args)
         guard let instance else {
@@ -264,12 +263,17 @@ public class GodotApp: ObservableObject {
     public func stop() {
         guard let instance else { return }
         Logger.App.info("GodotApp.stop destroying GodotInstance")
-        if hostBridge != nil {
+        self.instance = nil
+        let wasAttached = hostBridge != nil
+        hostBridge?.onMessageToHost = nil
+        hostBridge = nil
+        pendingStart.removeAll()
+        pendingLayout.removeAll()
+        pendingWindow.removeAll()
+        GodotInstance.destroy(instance: instance)
+        if wasAttached {
             emitRuntimeEvent(.bridge(GodotBridgeEvent(state: .detached)))
         }
-        GodotInstance.destroy(instance: instance)
-        self.instance = nil
-        self.hostBridge = nil
         isPaused = false
         isDrawing = true
     }
@@ -511,27 +515,27 @@ public class GodotApp: ObservableObject {
         }
         callback.didSendReady = true
         callbacks[id] = callback
-        if let onReady = callback.onReady {
-            let handle = callback.handle
-            DispatchQueue.main.async {
-                onReady(handle)
-            }
+        guard callback.onReady != nil else { return }
+        DispatchQueue.main.async { [weak self, weak instance] in
+            guard let self, let instance, self.instance === instance,
+                  let current = self.callbacks[id] else { return }
+            current.onReady?(current.handle)
         }
     }
 
     private func broadcastMessage(_ message: VariantDictionary) {
         let targetViewId = BridgeRouting.routedViewId(from: message)
-        let messageCallbacks = callbacks.values.compactMap { callback -> (@MainActor (VariantDictionary) -> Void)? in
-            guard targetViewId == nil || callback.viewId == targetViewId else {
-                return nil
-            }
-            return callback.onMessage
+        let recipients = callbacks.compactMap { id, callback -> UUID? in
+            guard callback.onMessage != nil,
+                  targetViewId == nil || callback.viewId == targetViewId else { return nil }
+            return id
         }
-        guard !messageCallbacks.isEmpty else { return }
+        guard let instance, !recipients.isEmpty else { return }
 
-        DispatchQueue.main.async {
-            for onMessage in messageCallbacks {
-                onMessage(message)
+        DispatchQueue.main.async { [weak self, weak instance] in
+            guard let self, let instance else { return }
+            for id in recipients where self.instance === instance {
+                self.callbacks[id]?.onMessage?(message)
             }
         }
     }
@@ -583,7 +587,7 @@ public class GodotApp: ObservableObject {
     private func validateStartupSource(sourcePath: String, scene: String?) -> StartupSource? {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: sourcePath, isDirectory: &isDirectory) else {
-            Logger.App.error("GodotApp.start failed: source path does not exist: \(sourcePath, privacy: .public)")
+            Logger.App.error("GodotApp.start failed: source path does not exist: \(sourcePath, privacy: .private)")
             emitRuntimeEvent(
                 .startupFailure(
                     GodotStartupFailureEvent(
@@ -599,7 +603,7 @@ public class GodotApp: ObservableObject {
         if isDirectory.boolValue {
             let projectFile = sourcePath + "/project.godot"
             guard FileManager.default.fileExists(atPath: projectFile) else {
-                Logger.App.error("GodotApp.start failed: missing project.godot in source directory: \(sourcePath, privacy: .public)")
+                Logger.App.error("GodotApp.start failed: missing project.godot in source directory: \(sourcePath, privacy: .private)")
                 emitRuntimeEvent(
                     .startupFailure(
                         GodotStartupFailureEvent(
@@ -614,7 +618,7 @@ public class GodotApp: ObservableObject {
 
             let cacheFile = sourcePath + "/.godot/global_script_class_cache.cfg"
             if !FileManager.default.fileExists(atPath: cacheFile) {
-                Logger.App.warning("GodotApp.start warning: missing global script cache at \(cacheFile, privacy: .public). Godot will need to rebuild cache.")
+                Logger.App.warning("GodotApp.start warning: missing global script cache at \(cacheFile, privacy: .private). Godot will need to rebuild cache.")
                 emitRuntimeEvent(
                     .warning(
                         GodotWarningEvent(
@@ -627,7 +631,7 @@ public class GodotApp: ObservableObject {
 
             if let scene, let scenePath = resolveScenePathForValidation(scene: scene, sourceDirectory: sourcePath) {
                 guard FileManager.default.fileExists(atPath: scenePath) else {
-                    Logger.App.error("GodotApp.start failed: scene does not exist: \(scenePath, privacy: .public)")
+                    Logger.App.error("GodotApp.start failed: scene does not exist: \(scenePath, privacy: .private)")
                     emitRuntimeEvent(
                         .startupFailure(
                             GodotStartupFailureEvent(
@@ -647,7 +651,7 @@ public class GodotApp: ObservableObject {
         if let scene {
             if scene.hasPrefix("/") {
                 if !FileManager.default.fileExists(atPath: scene) {
-                    Logger.App.error("GodotApp.start failed: absolute scene path does not exist: \(scene, privacy: .public)")
+                    Logger.App.error("GodotApp.start failed: absolute scene path does not exist: \(scene, privacy: .private)")
                     emitRuntimeEvent(
                         .startupFailure(
                             GodotStartupFailureEvent(
@@ -660,7 +664,7 @@ public class GodotApp: ObservableObject {
                     return nil
                 }
             } else if scene.hasPrefix("file://"), let scenePath = normalizedPath(scene), !FileManager.default.fileExists(atPath: scenePath) {
-                Logger.App.error("GodotApp.start failed: file scene path does not exist: \(scenePath, privacy: .public)")
+                Logger.App.error("GodotApp.start failed: file scene path does not exist: \(scenePath, privacy: .private)")
                 emitRuntimeEvent(
                     .startupFailure(
                         GodotStartupFailureEvent(
@@ -672,7 +676,7 @@ public class GodotApp: ObservableObject {
                 )
                 return nil
             } else if !scene.hasPrefix("res://") && !scene.contains("://") {
-                Logger.App.warning("GodotApp.start warning: scene '\(scene, privacy: .public)' is relative while launching from a pack file; validation is limited.")
+                Logger.App.warning("GodotApp.start warning: scene '\(scene, privacy: .private)' is relative while launching from a pack file; validation is limited.")
                 emitRuntimeEvent(
                     .warning(
                         GodotWarningEvent(
@@ -699,7 +703,7 @@ public class GodotApp: ObservableObject {
             return scene
         }
         if scene.contains("://") {
-            Logger.App.warning("GodotApp.start warning: skipping filesystem validation for scene URI: \(scene, privacy: .public)")
+            Logger.App.warning("GodotApp.start warning: skipping filesystem validation for scene URI: \(scene, privacy: .private)")
             emitRuntimeEvent(
                 .warning(
                     GodotWarningEvent(

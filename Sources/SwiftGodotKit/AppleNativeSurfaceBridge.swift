@@ -1,5 +1,5 @@
 // Calls the engine classes that are specific to SwiftGodotKit. SwiftGodot's
-// generated bindings only need the standard Godot 4.7 API.
+// generated bindings only need the standard Godot API.
 
 #if os(macOS) || os(iOS)
 import SwiftGodot

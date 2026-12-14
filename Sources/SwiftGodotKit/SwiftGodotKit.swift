@@ -40,6 +40,9 @@ func withUnsafePtr (strings: [String], callback: (UnsafeMutablePointer<UnsafeMut
 @MainActor
 extension GodotInstance {
     public static func create(args: [String]) -> GodotInstance? {
+        // The engine only allows one instance. A rejected second startup
+        // must never clear the first instance's method handles.
+        guard SurfaceCalls.active == nil else { return nil }
         var instance: UnsafeMutableRawPointer? = nil
         let argsWithCmd = [ Bundle.main.executablePath ?? "" ] + args
         withUnsafePtr(strings: argsWithCmd, callback: { cstr in
@@ -78,6 +81,7 @@ extension GodotInstance {
     }
     
     public static func destroy(instance: GodotInstance) {
+        guard SurfaceCalls.active != nil else { return }
         defer { SurfaceCalls.active = nil }
         libgodot.libgodot_destroy_godot_instance(UnsafeMutableRawPointer(mutating: instance.handle))
     }

@@ -43,7 +43,12 @@ final class SwiftGodotHostBridge: Node {
             flags: .default,
             returnValue: nil,
             arguments: [messageArgument],
-            function: { bridge in { args in bridge.emitMessageToHostFromGodot(args: args) } }
+            function: { bridge in
+                { args in
+                    MainActor.preconditionIsolated()
+                    return bridge.emitMessageToHostFromGodot(args: args)
+                }
+            }
         )
     }()
 
