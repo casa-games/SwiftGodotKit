@@ -12,25 +12,40 @@ changing the engine, the bindings or the host.
 
 ## Start here
 
-Use an Apple silicon Mac running macOS 27.2.1, Xcode 27.2 with Apple Swift
-6.4.2, the iOS 27.2 Simulator runtime and XcodeGen 2.49.1. Both arm64
-slices require iOS 27.2. See the [tool and dependency policy](COMPATIBILITY.md)
-for Python, uv and the editor. Keep these three checkouts side by side.
+This source preview uses three sibling checkouts. GodotApple builds the
+engine, SwiftGodot generates the Swift bindings, and SwiftGodotKit connects
+both to SwiftUI. Only the Kit and the bindings are Swift package dependencies
+of the example app.
 
-```text
-GodotApple/        builds the native iOS engine and records how it was built
-SwiftGodot/        generates Swift 6 bindings from the matching Godot API
-SwiftGodotKit/     embeds the engine and connects it to SwiftUI
-```
+Use an Apple silicon Mac with macOS 27.2.1, Xcode 27.2 (Swift 6.4.2), the
+iOS 27.2 Simulator runtime, XcodeGen 2.49.1, Python 3.15.3 and uv 0.13.15.
+Install the [official Godot 4.8 stable editor](https://github.com/godotengine/godot-builds/releases/tag/4.8-stable).
+Both arm64 slices target iOS 27.2. See [compatibility](COMPATIBILITY.md)
+for the complete tool and dependency list.
 
-From this directory, select the official Godot 4.8 stable editor. Build and
-stage the engine before opening the package in Xcode.
+Run these commands in a new directory. The explicit revisions select the
+reviewed source even if a fork opens on an upstream branch. Detached HEAD
+is expected. Create a branch before making your own changes.
 
 ```sh
+git clone --no-checkout https://github.com/casa-games/GodotApple.git
+git -C GodotApple switch --detach a7b725c9a5b86faae7d037273374f12b30a7052c
+git clone --no-checkout https://github.com/casa-games/SwiftGodot.git
+git -C SwiftGodot switch --detach 588851a99fcc46c5b31be9cd34852bc95783ec10
+git clone --no-checkout https://github.com/casa-games/SwiftGodotKit.git
+git -C SwiftGodotKit switch --detach f4df32ed65e392d9d037627cc1aedcc7ca18569f
+```
+
+Set `GODOT_BIN` to the executable inside the editor app. Build and stage the
+engine before opening the package in Xcode. The first build downloads the
+pinned Godot source and build tools.
+
+```sh
+cd SwiftGodotKit
 export GODOT_BIN=/Applications/Godot.app/Contents/MacOS/Godot
+make doctor
 make -C ../GodotApple build
 make stage
-make doctor
 make verify-host
 ```
 
