@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from scripts.stage_runtime import ENGINE, FRAMEWORK, digest, stage
 
@@ -50,3 +51,16 @@ class StageRuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "symbolic link"):
             stage(self.source, self.target)
         self.assertTrue((self.target / "existing").exists())
+
+    def test_failed_swap_restores_previous_framework(self):
+        rename = Path.rename
+
+        def fail_commit(source, target):
+            if target == self.target and source.name == FRAMEWORK:
+                raise OSError("interrupted replacement")
+            return rename(source, target)
+
+        with patch.object(Path, "rename", fail_commit):
+            with self.assertRaisesRegex(OSError, "interrupted replacement"):
+                stage(self.source, self.target)
+        self.assertEqual((self.target / "existing").read_text(), "preserve")

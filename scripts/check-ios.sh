@@ -13,10 +13,21 @@ run() {
     local log="$destination/$1.log"
     shift
     if ! xcodebuild -scheme SwiftGodotKit -derivedDataPath "$destination" \
-        ARCHS=arm64 CODE_SIGNING_ALLOWED=NO LM_SKIP_METADATA_EXTRACTION=YES \
+        ARCHS=arm64 CODE_SIGNING_ALLOWED=NO LM_SKIP_METADATA_EXTRACTION=YES -enableCodeCoverage NO \
         "$@" > "$log" 2>&1; then
         tail -80 "$log" >&2
         exit 1
+    fi
+    if [[ "$mode" == source ]]; then
+        grep -Fq "SwiftGodot: $(cd ../SwiftGodot && pwd -P) @ local" "$log" || {
+            echo "Expected the sibling SwiftGodot checkout in $log" >&2
+            exit 1
+        }
+    else
+        grep -Fq "SwiftGodotBinary @ 0.99.2" "$log" || {
+            echo "Expected SwiftGodotBinary 0.99.2 in $log" >&2
+            exit 1
+        }
     fi
     if grep -E '(^|: )warning:' "$log" >&2; then
         echo "Unexpected build warnings in $log" >&2
