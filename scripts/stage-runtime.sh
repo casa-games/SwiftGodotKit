@@ -1,4 +1,5 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-exec python3 -IB scripts/stage_runtime.py "$@"
+export PATH="/opt/homebrew/bin:$PATH"
+exec python3.15 -IB scripts/stage_runtime.py "$@"

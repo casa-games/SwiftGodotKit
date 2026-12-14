@@ -5,7 +5,7 @@ scripts/stage-runtime.sh --check
 if [[ -z "${SIMULATOR_ID:-}" ]]; then
     exec scripts/with-simulator scripts/check-ios.sh
 fi
-destination="${KIT_BUILD_ROOT:-$PWD/build}/check-source"
+destination="$(scripts/build-root)/check-source"
 mkdir -p "$destination"
 run() {
     local log="$destination/$1.log"

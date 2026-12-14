@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+export PATH="/opt/homebrew/bin:$PATH"
 cd "$(dirname "$0")"
 [[ $# == 0 ]] || { echo 'Usage: ./verify.sh' >&2; exit 2; }
 if [[ -z "${SIMULATOR_ID:-}" ]]; then
@@ -7,7 +8,7 @@ if [[ -z "${SIMULATOR_ID:-}" ]]; then
 fi
 ../../scripts/stage-runtime.sh --check
 ./generate.sh
-output="${KIT_BUILD_ROOT:-$PWD/../../build}/AppleHost"
+output="$(../../scripts/build-root)/AppleHost"
 mkdir -p "$output"
 lock=AppleHost.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 build() {
@@ -21,9 +22,9 @@ build() {
         exit 1
     fi
     cmp Package.resolved "$lock"
-    python3 -IB ../../scripts/check_graph.py --derived-data "$output" --log "$log" \
+    python3.15 -IB ../../scripts/check_graph.py --derived-data "$output" --log "$log" \
         --lock "$lock" --product-dir "$products" --slice "$slice"
-    python3 -IB check_product.py "$products/AppleHost.app"
+    python3.15 -IB check_product.py "$products/AppleHost.app"
 }
 build simulator Debug-iphonesimulator ios-arm64-simulator \
     -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO -enableCodeCoverage NO build-for-testing

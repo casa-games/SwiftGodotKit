@@ -1,7 +1,8 @@
 #!/bin/bash
 # Always create a disposable simulator. Cleanup cannot touch an existing phone or simulator.
 set -euo pipefail
-runtime=$(python3 -IB -c 'import json,sys; print(json.load(open(sys.argv[1]))["ios"].replace(".", "-"))' "$(dirname "$0")/../../GodotApple/config/apple.json")
+export PATH="/opt/homebrew/bin:$PATH"
+runtime=$(python3.15 -IB -c 'import json,sys; print(json.load(open(sys.argv[1]))["ios"].replace(".", "-"))' "$(dirname "$0")/../../GodotApple/config/apple.json")
 id=$(xcrun simctl create "Kit validation $$" "${DEVICE_TYPE:-com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro}" "com.apple.CoreSimulator.SimRuntime.iOS-$runtime")
 trap 'xcrun simctl delete "$id"' EXIT
 SIMULATOR_ID=$id "$@"

@@ -4,20 +4,17 @@ A small SwiftUI host for an interactive Godot 4.8 scene on iPhone. Tap the plane
 
 ## Verify locally
 
-Use an Apple silicon Mac, Xcode 27.2, Swift 6.4.2, XcodeGen 2.49.1 and the official Godot 4.8 stable editor. This sample targets an iOS 27.2 iPhone. Place GodotApple, SwiftGodot and SwiftGodotKit beside one another. From this directory run the following commands.
+Complete the [Kit setup](../../README.md#start-here) through `make doctor`.
+With `GODOT_BIN` set to the official 4.8 stable editor, run `./verify.sh` in
+this directory. The script creates and cleans up a disposable iPhone 18 Pro
+simulator on iOS 27.2. It exports the scene from a clean directory,
+regenerates the Xcode project with its reviewed lock, builds for testing,
+runs XCTest and links an unsigned iPhone Release app.
 
-```sh
-make -C ../../../GodotApple build
-../../scripts/stage-runtime.sh
-export GODOT_BIN=/Applications/Godot.app/Contents/MacOS/Godot
-xcrun simctl list devices available
-export SIMULATOR_ID="<UDID of a test iPhone>"
-./verify.sh source
-```
-
-By default the sample and Kit both use the local SwiftGodot source. Run `./verify.sh binary` to compare against SwiftGodotBinary 0.99.2. Each mode generates a project for its own binding provider. Run the modes sequentially. Xcode must use the same `SWIFTGODOT_FROM_SOURCE` setting as the generated project. The script sets this for command-line builds.
-
-The script exports the scene in a clean directory, builds an unsigned Release app, then runs XCTest on the simulator. It fails on build warnings. It also checks the linked engine revision, bundled pack and dependency lock. The resource pack stays in `.build`. Logs and derived data go to `SwiftGodotKit/build/AppleHost-<mode>`. For a cold build, use an empty build directory. Re-run the script after scene changes. The generated project and pack stay out of Git.
+Both builds check the resolved source packages, actual engine archive,
+embedded revision, target SDK and bundled pack. Run
+`../../scripts/build-root` to locate the AppleHost logs and test reports.
+Keep the generated project and resource pack out of Git.
 
 ## What the tests prove
 
