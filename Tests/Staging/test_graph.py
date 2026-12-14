@@ -31,8 +31,10 @@ Resolved source packages:
                 "subpath": name, "state": {"checkoutState": pin.copy()}
             })
 
-    def validate(self, revision=None):
+    def validate(self, revision=None, changes=""):
         def git(args, text):
+            if "status" in args:
+                return changes
             return revision or self.expected[args[2].name][1]["revision"]
         with patch.object(graph.subprocess, "check_output", side_effect=git):
             graph.verify_dependencies(self.expected, self.packages, self.state)
@@ -62,6 +64,11 @@ Resolved source packages:
         with self.assertRaisesRegex(ValueError, "revision"):
             self.validate("0" * 40)
 
+    def test_matching_head_with_local_edits(self):
+        for changes in (" M Sources/Existing.swift", "?? Sources/Extra.swift"):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, "Modified"):
+                self.validate(changes=changes)
+
     def test_wrong_version(self):
         self.state["dependencies"][0]["state"]["checkoutState"]["version"] = "0.0.0"
         with self.assertRaises(ValueError):
@@ -79,3 +86,53 @@ Resolved source packages:
         receipt = {"files": {"ios-arm64-simulator/libgodotkit.a": "0" * 64}}
         with self.assertRaisesRegex(ValueError, "archive"):
             graph.verify_product(self.root, d, "ios-arm64-simulator", receipt)
+
+    def runtime_fixture(self, platform="iphoneos"):
+        product = self.root / f"Build/Products/Release-{platform}"
+        intermediates = self.root / "Build/Intermediates.noindex"
+
+        def inputs(project, target, name, modules):
+            folder = intermediates / f"{project}.build/{product.name}/{target}.build/Objects-normal/arm64"
+            folder.mkdir(parents=True)
+            (folder / f"{name}.LinkFileList").write_text(" ".join(f'"{product}/{m}.o"' for m in modules))
+
+        inputs("Host", "Host", "Host", ["SwiftGodotKit"])
+        inputs("SwiftGodot", "SwiftGodot-product-t", "SwiftGodot", ["SwiftGodot", "SwiftGodotRuntime"])
+        relative = "SwiftGodot.framework/SwiftGodot"
+        app = product / "Host.app"
+        source = product / "PackageFrameworks" / relative
+        embedded = app / "Frameworks" / relative
+        for framework in (source, embedded):
+            framework.parent.mkdir(parents=True)
+            framework.touch()
+        commands = f"  name @rpath/{relative} (offset 24)\n"
+        return product, app, source, embedded, commands
+
+    @patch.object(graph, "load_commands")
+    def test_device_must_embed_the_framework_built_by_this_package(self, commands):
+        product, app, source, embedded, load = self.runtime_fixture()
+        table = {
+            app / "Host": load + "  path @executable_path/Frameworks (offset 12)\n",
+            source: "  uuid original\n",
+            embedded: "  uuid original\n",
+        }
+        commands.side_effect = table.__getitem__
+        graph.verify_runtime(self.root, product, app)
+        table[embedded] = "  uuid stale\n"
+        with self.assertRaisesRegex(ValueError, "unexpected framework"):
+            graph.verify_runtime(self.root, product, app)
+        table[app / "Host"] = load + f"  path {product}/PackageFrameworks (offset 12)\n"
+        with self.assertRaisesRegex(ValueError, "unexpected framework"):
+            graph.verify_runtime(self.root, product, app)
+
+    @patch.object(graph, "load_commands")
+    def test_simulator_must_not_search_an_old_provider_first(self, commands):
+        product, app, source, embedded, load = self.runtime_fixture("iphonesimulator")
+        commands.return_value = load + f"  path {product}/PackageFrameworks (offset 12)\n"
+        graph.verify_runtime(self.root, product, app)
+        old = product / "SwiftGodot.framework/SwiftGodot"
+        old.parent.mkdir()
+        old.touch()
+        commands.return_value = f"  path {product} (offset 12)\n" + commands.return_value
+        with self.assertRaisesRegex(ValueError, "unexpected framework"):
+            graph.verify_runtime(self.root, product, app)

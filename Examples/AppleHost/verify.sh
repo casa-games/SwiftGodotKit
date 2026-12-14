@@ -16,21 +16,25 @@ build() {
     shift 3
     if ! xcodebuild -project AppleHost.xcodeproj -scheme AppleHost \
         -derivedDataPath "$output" -jobs "${JOBS:-4}" -onlyUsePackageVersionsFromResolvedFile \
-        ARCHS=arm64 CODE_SIGNING_ALLOWED=NO "$@" >"$log" 2>&1; then
+        -enableCodeCoverage NO ARCHS=arm64 CODE_SIGNING_ALLOWED=NO "$@" >"$log" 2>&1; then
         grep -E 'error:|failed|Failure' "$log" | head -20 >&2 || true
         tail -10 "$log" >&2
         exit 1
     fi
     cmp Package.resolved "$lock"
     python3.15 -IB ../../scripts/check_graph.py --derived-data "$output" --log "$log" \
-        --lock "$lock" --product-dir "$products" --slice "$slice"
+        --lock "$lock" --product-dir "$products" --slice "$slice" --app "$products/AppleHost.app"
     python3.15 -IB check_product.py "$products/AppleHost.app"
 }
 build simulator Debug-iphonesimulator ios-arm64-simulator \
-    -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO -enableCodeCoverage NO build-for-testing
+    -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO build-for-testing
 xcodebuild -project AppleHost.xcodeproj -scheme AppleHost -derivedDataPath "$output" \
     -onlyUsePackageVersionsFromResolvedFile ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
     -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO \
     -enableCodeCoverage NO test-without-building >"$output/ui.log" 2>&1 || { tail -35 "$output/ui.log"; exit 1; }
-grep 'Test Case .* passed' "$output/ui.log"
+if grep -E '(^|: )warning:|LLVM Profile Error:|^error:|: error:' "$output/ui.log" >&2; then exit 1; fi
+for test in testMissingPack testTouchAndResetAfterResume; do
+    grep -F "Test Case '-[SignalTests.SignalTests $test]' passed" "$output/ui.log"
+done
+grep -Fq '** TEST EXECUTE SUCCEEDED **' "$output/ui.log"
 build iphone Release-iphoneos ios-arm64 -destination 'generic/platform=iOS' -configuration Release build

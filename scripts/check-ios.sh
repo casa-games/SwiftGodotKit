@@ -12,7 +12,7 @@ run() {
     shift
     if ! xcodebuild -scheme SwiftGodotKit -derivedDataPath "$destination" \
         -onlyUsePackageVersionsFromResolvedFile -jobs "${JOBS:-4}" \
-        ARCHS=arm64 CODE_SIGNING_ALLOWED=NO LM_SKIP_METADATA_EXTRACTION=YES \
+        -enableCodeCoverage NO ARCHS=arm64 CODE_SIGNING_ALLOWED=NO LM_SKIP_METADATA_EXTRACTION=YES \
         "$@" > "$log" 2>&1; then
         tail -30 "$log" >&2
         exit 1
@@ -23,8 +23,11 @@ run() {
     }
     # An invalid startup fixture logs an application warning during XCTest.
     if grep -E '(^|: )warning:|LLVM Profile Error:|^error:|: error:' "$log" >&2; then exit 1; fi
-    grep -E '^\*\* (BUILD|TEST) SUCCEEDED|Test run with' "$log"
+    if [[ "$log" == */simulator.log ]]; then
+        grep -E 'Test run with [1-9][0-9]* tests .* passed' "$log"
+    fi
+    grep -E '^\*\* (BUILD|TEST) SUCCEEDED' "$log"
 }
 run simulator -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -configuration Debug \
-    -parallel-testing-enabled NO -enableCodeCoverage NO test
+    -parallel-testing-enabled NO test
 run device -destination 'generic/platform=iOS' -configuration Release build

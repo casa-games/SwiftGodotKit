@@ -19,4 +19,5 @@ build-ios-simulator: project
 	  CODE_SIGNING_ALLOWED=NO build > "$$root/simulator.log" 2>&1 || { tail -30 "$$root/simulator.log"; exit 1; }; \
 	cmp Package.resolved "$$lock"; \
 	python3.15 -IB ../../scripts/check_graph.py --derived-data "$$root" --log "$$root/simulator.log" \
-	  --lock "$$lock" --product-dir "$$root/Build/Products/Debug-iphonesimulator" --slice ios-arm64-simulator
+	  --lock "$$lock" --product-dir "$$root/Build/Products/Debug-iphonesimulator" --slice ios-arm64-simulator \
+	  --app "$$root/Build/Products/Debug-iphonesimulator/AxolotlDemo.app"
