@@ -7,6 +7,9 @@ with a running scene. It uses [Miguel de Icaza's SwiftGodotKit](https://github.c
 at [b361ea0](https://github.com/migueldeicaza/SwiftGodotKit/commit/b361ea0bc752dfe3dc596c8c6d906750631aba4f)
 as its starting point. The [upstream MIT license](LICENSE) applies.
 
+See the [tested versions and remaining checks](COMPATIBILITY.md) before
+changing the engine, the bindings or the host.
+
 ## Start here
 
 Use an Apple silicon Mac with Xcode 27.2, Swift 6.4.2, Python 3 and an iOS
