@@ -17,7 +17,7 @@ export SIMULATOR_ID="<UDID of a test iPhone>"
 
 The binary baseline uses SwiftGodotBinary 0.99.2. Run `./verify.sh source` to exercise the local SwiftGodot checkout. Each mode generates a project for its own binding provider. Run the modes sequentially. Xcode must use the same `SWIFTGODOT_FROM_SOURCE` setting as the generated project. The script sets this for command-line builds.
 
-The script exports the scene in a clean directory, builds an unsigned Release app, then runs XCTest on the simulator. It fails on build warnings. Logs, the resource pack and derived data stay in `.build`. For a cold build, use an empty build directory. Re-run the script after scene changes. The generated project and pack stay out of Git.
+The script exports the scene in a clean directory, builds an unsigned Release app, then runs XCTest on the simulator. It fails on build warnings. It also checks the linked engine revision, bundled pack and dependency lock. The resource pack stays in `.build`. Logs and derived data go to `SwiftGodotKit/build/AppleHost-<mode>`. For a cold build, use an empty build directory. Re-run the script after scene changes. The generated project and pack stay out of Git.
 
 ## What the tests prove
 
