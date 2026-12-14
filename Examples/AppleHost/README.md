@@ -23,7 +23,7 @@ The script exports the scene in a clean directory, builds an unsigned Release ap
 
 - A missing pack surfaces a startup failure.
 - The first label proves that the scene was found, the native call ran and the signal reached SwiftUI.
-- A tap increments the counter. Another tap after backgrounding produces exactly two. The native reset returns it to zero.
+- A tap increments the counter. The test waits for iOS to background the app and for Godot to report a drawn frame after regaining focus. Only then does it tap again and expect exactly two. The native reset returns it to zero.
 - Inspect the retained screenshot in the test report for the rendered planet and its three orbits. A callback alone cannot prove that pixels appeared.
 
 For a device check, use your own signing settings and an authorized test iPhone. Check Metal presentation, touch, resume, reset and a second launch. An unsigned build only verifies compilation, packaging and linking.

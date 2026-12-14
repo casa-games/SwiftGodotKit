@@ -19,6 +19,7 @@ struct SignalApp: App {
                     Text(link.status)
                         .font(.system(.largeTitle, design: .rounded).bold().monospacedDigit())
                         .accessibilityIdentifier("status")
+                        .accessibilityValue(link.hasResumed ? "Resumed" : "Initial")
                     Spacer()
                     Text("Tap the planet to send a signal")
                         .font(.callout)
@@ -42,10 +43,11 @@ struct SignalApp: App {
 private final class SignalLink {
     let engine: GodotApp
     private(set) var status = "Connecting…"
+    private(set) var hasResumed = false
     var connected: Bool { scene != nil }
 
     private var scene: Node?
-    private var receiver: Callable?
+    private var receivers: [Callable] = []
 
     init() {
         let missing = ProcessInfo.processInfo.arguments.contains("--missing-pack")
@@ -68,11 +70,15 @@ private final class SignalLink {
         let signal = Callable { [weak self] (value: String) in
             Task { @MainActor [weak self] in self?.status = "Signal " + value }
         }
-        guard node.connect(signal: "received", callable: signal) == .ok else {
+        let resumed = Callable { [weak self] in
+            Task { @MainActor [weak self] in self?.hasResumed = true }
+        }
+        guard node.connect(signal: "received", callable: signal) == .ok,
+              node.connect(signal: "resumed", callable: resumed) == .ok else {
             status = "Missing signal"
             return
         }
-        receiver = signal
+        receivers = [signal, resumed]
         scene = node
         reset()
     }

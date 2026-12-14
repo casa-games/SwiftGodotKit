@@ -1,11 +1,13 @@
 extends Node2D
 
 signal received(value: String)
+signal resumed
 
 var count := 0
 var pulse := 0.0
 var origin := Vector2.ZERO
 var contact := -1
+var lost_focus := false
 
 func _ready() -> void:
     get_viewport().size_changed.connect(queue_redraw)
@@ -16,6 +18,18 @@ func reset_signal() -> void:
     count = 0
     contact = -1
     _publish()
+
+func _notification(what: int) -> void:
+    if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+        contact = -1
+        lost_focus = true
+    elif what == NOTIFICATION_APPLICATION_FOCUS_IN and lost_focus:
+        lost_focus = false
+        queue_redraw()
+        RenderingServer.frame_post_draw.connect(_frame_restored, CONNECT_ONE_SHOT)
+
+func _frame_restored() -> void:
+    resumed.emit()
 
 func _input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
