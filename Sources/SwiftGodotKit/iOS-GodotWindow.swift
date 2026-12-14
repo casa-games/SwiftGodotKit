@@ -25,7 +25,7 @@ public struct GodotWindow: UIViewRepresentable {
         }
         
         app.start()
-        view.contentScaleFactor = UIScreen.main.scale
+        view.contentScaleFactor = context.environment.displayScale
         view.isMultipleTouchEnabled = true
         
         view.node = node
@@ -46,7 +46,12 @@ public class UIGodotWindow: UIView {
     
     var callback: ((SwiftGodot.Window)->())?
     var node: String?
-    var app: GodotApp?
+    var app: GodotApp? {
+        didSet {
+            oldValue?.windows.remove(self)
+            app?.windows.add(self)
+        }
+    }
     var inited = false
     private var ownsSubwindow = false
     private var didLogMissingNamedWindow = false
@@ -62,7 +67,10 @@ public class UIGodotWindow: UIView {
     
     private func commonInit() {
         let windowLayer = CAMetalLayer()
-        let size = max(UIScreen.main.bounds.size.width, UIScreen.main.bounds.size.height)
+        // SwiftUI may attach the window after the first layer is created.
+        // Keep a nonempty drawable until layout supplies the view bounds.
+        let initial = window?.windowScene?.screen.bounds.size ?? bounds.size
+        let size = max(1, initial.width, initial.height)
         windowLayer.frame.size = CGSize(width: size, height: size)
         windowLayer.contentsScale = self.contentScaleFactor
         windowLayer.backgroundColor = CGColor(red: 1.0, green: 0.0, blue: 0.0, alpha: 1.0)
@@ -77,12 +85,23 @@ public class UIGodotWindow: UIView {
         }
     }
     
-    deinit {
+    isolated deinit {
         windowLayer?.removeFromSuperlayer()
     }
     
+    func detachFromEngine() {
+        embedded = nil
+        clearBinding(removeOwnedWindow: false)
+        didLogMissingNamedWindow = false
+        didLogMissingSetNativeSurface = false
+    }
+
     func initGodotWindow() {
         guard let app else { return }
+        app.performEngineCall { bindWindow(to: app) }
+    }
+
+    private func bindWindow(to app: GodotApp) {
         if windowLayer == nil {
             commonInit()
         }
@@ -264,6 +283,7 @@ public class UIGodotWindow: UIView {
     }
     
     public override func removeFromSuperview() {
+        app?.removePendingWindow(self)
         clearBinding(removeOwnedWindow: true)
         embedded = nil
         super.removeFromSuperview()
@@ -417,7 +437,7 @@ public class UIGodotWindow: UIView {
     }
 
     private func isBoundWindowAlive() -> Bool {
-        guard let boundWindowInstanceId else { return false }
+        guard app?.instance != nil, let boundWindowInstanceId else { return false }
         return GD.isInstanceIdValid(id: boundWindowInstanceId)
     }
 }

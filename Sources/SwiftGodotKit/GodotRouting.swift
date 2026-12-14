@@ -1,5 +1,6 @@
 import SwiftGodot
 
+@MainActor
 enum BridgeRouting {
     static let viewIdKey = "__swiftgodotkit_view_id"
 

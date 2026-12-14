@@ -7,15 +7,9 @@ struct AxolotlDemoApp: App {
     @State private var app = GodotApp(packFile: "main.pck")
 
     var body: some Scene {
-        #if os(macOS)
-        Window("Axolotl Demo", id: "main") {
-            AxolotlGameView(app: app)
-        }
-        #else
         WindowGroup {
             AxolotlGameView(app: app)
         }
-        #endif
     }
 }
 
@@ -45,13 +39,10 @@ private struct AxolotlGameView: View {
         .onDisappear {
             game.disconnect(in: app)
         }
-        #if os(macOS)
-        .frame(minWidth: 480, minHeight: 720)
-        #endif
     }
 }
 
-@Observable
+@MainActor @Observable
 private final class AxolotlGameState {
     private(set) var score = 0
     private(set) var isReady = false
@@ -64,7 +55,7 @@ private final class AxolotlGameState {
         else { return }
 
         let connection = Callable { [weak self] (value: Int64) in
-            DispatchQueue.main.async { [weak self] in
+            Task { @MainActor [weak self] in
                 self?.score = Int(value)
             }
         }

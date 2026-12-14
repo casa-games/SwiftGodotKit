@@ -1,0 +1,73 @@
+# Godot 4.8 on iOS
+
+This branch supports one embedded engine in an arm64 iPhone app on iOS 27.2.
+It uses the official 4.8 stable editor and engine revision
+`6b1d9928daae3867beddb1110a99468b4b09cf34`. The two Swift packages compile
+in Swift 6 language mode. The only binary dependency is the native engine.
+
+| Owner | Reviewed inputs | How to check them |
+| --- | --- | --- |
+| GodotApple | macOS 27.2 minimum, Xcode 27.2, Apple Swift 6.4.2, macOS and iOS SDKs 27.2, Python 3.15.3, uv 0.13.15 and SCons 4.11.1 | `make doctor` in GodotApple validates the local toolchain. `make verify-artifact` checks each member of both static archives. |
+| SwiftGodot | SwiftSyntax 604.0.0 and ArgumentParser 1.8.2. DocC also resolves DocC Plugin 1.5.0 and SymbolKit 1.0.0. | Check `Package.resolved` and `Dependencies/DocC.resolved` independently. Run `make verify` and `make build-docs` there. |
+| SwiftGodotKit | XcodeGen 2.49.1, iOS 27.2, a sibling SwiftGodot checkout and the staged engine | Run `make doctor` and `make verify-host` here. The samples compare their package graphs, checkout revisions, compiled binding objects and engine archive with the reviewed inputs. |
+
+The Swift forks retain the original histories of
+[SwiftGodot](https://github.com/migueldeicaza/SwiftGodot/commit/3a4b608044504c86edf1e9d54441cbcd0f883d49)
+and [SwiftGodotKit](https://github.com/migueldeicaza/SwiftGodotKit/commit/b361ea0bc752dfe3dc596c8c6d906750631aba4f).
+The bindings adapt selected ideas from
+[Cafecito Games](https://github.com/cafecito-games/SwiftGodot/commit/c12e61bd58b7f15bd462ad7966ddd7a3e85de788).
+GodotApple keeps a small patch and builds from a checksum-pinned engine archive.
+
+The macOS minimum applies to the build host and both SwiftGodot package
+manifests. The iOS deployment target and SDK pins are independent. A macOS
+patch upgrade requires a local engine rebuild to refresh its receipt. The
+SwiftGodot Actions workflow is manual. Run the full suite locally before
+publishing a release.
+
+## Refresh the stack
+
+Run from the root of SwiftGodotKit. The commands share the same release
+inventory. Supply `GAME_ROOT=/absolute/path/to/consumer` for a local consumer
+that declares tool versions in `tools/toolchain.py` and `tools/requirements.txt`.
+The consumer stays outside the public package graph.
+
+1. Run `make inventory` offline. Before each change, run `make outdated` to
+   compare the selected versions with stable releases. Include build tools,
+   documentation dependencies and pinned GitHub actions. Missing or older
+   upstream data blocks preparation. Retry a failed feed before updating.
+2. Run `make update` to repeat discovery, try new direct SwiftPM constraints
+   across major version boundaries in a temporary copy and resolve both
+   package graphs. Review its proposed manifest, locks and report. Active
+   files, installed software and system settings stay unchanged. `make report`
+   displays the last release check. The JSON also captures local Git revisions.
+3. Review changes in the owning repository. Update tool pins and hashes by
+   hand. Keep the editor, engine archive, headers and API export together.
+   A Swift.org toolchain release can precede Apple's compiler. An iOS patch can
+   precede an SDK. Check Xcode and the actual deployment targets independently.
+   Rebuild both native slices on any toolchain or engine change. Run `make stage`.
+4. Adopt the reviewed Swift manifest and locks in SwiftGodot. Resolve each
+   consumer against those exact package revisions and retain each resolver's
+   own origin hash. Regenerate both sample projects and any consuming app.
+   Commit the input changes in dependency order. Keep a record of the previous
+   revisions and engine digest to reproduce the last working combination.
+5. Run `make verify-clean` and repeat with warm caches. Verify the consuming
+   app independently with a fresh resource export, simulator journeys and an
+   unsigned Release link. Record the tested Git revisions in the consumer.
+   If a group fails, hold that group at the last passing versions while
+   independently verified changes proceed.
+
+## What the checks establish
+
+The package and Signal exercise the simulator's Compatibility renderer.
+`make probe-metal` compiles selected iPhone engine files with OpenGL disabled
+and runs an independent Metal buffer write on a disposable simulator. A
+successful readback tests the simulator's Metal API. Godot 4.8 still selects
+OpenGL ES there. Metal presentation, audio interruptions, real touch and
+backgrounding on iPhone need separate hardware testing.
+
+Frame waits verify exact frame boundaries. Ordinary asynchronous signals can
+resume on a later frame, especially under worker load. Immediate callbacks
+require an engine-thread emitter. The host supports a single engine lifetime.
+Extension reloads reuse it. Destroying and recreating the engine in one
+process remains unverified. The shared-runtime shutdown fixture deliberately
+keeps a cached default resource until process exit.

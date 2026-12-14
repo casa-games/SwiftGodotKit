@@ -1,6 +1,6 @@
 import Foundation
 
-public enum GodotAppEvent {
+public enum GodotAppEvent: Sendable {
     case startupFailure(GodotStartupFailureEvent)
     case warning(GodotWarningEvent)
     case bridge(GodotBridgeEvent)
@@ -8,8 +8,8 @@ public enum GodotAppEvent {
     case lifecycle(GodotLifecycleEvent)
 }
 
-public struct GodotStartupFailureEvent {
-    public enum Reason: String {
+public struct GodotStartupFailureEvent: Sendable {
+    public enum Reason: String, Sendable {
         case sourcePathMissing
         case projectFileMissing
         case sceneMissing
@@ -27,8 +27,8 @@ public struct GodotStartupFailureEvent {
     }
 }
 
-public struct GodotWarningEvent {
-    public enum Code: String {
+public struct GodotWarningEvent: Sendable {
+    public enum Code: String, Sendable {
         case globalScriptCacheMissing
         case limitedSceneValidation
         case skippedSceneValidationUri
@@ -46,8 +46,8 @@ public struct GodotWarningEvent {
     }
 }
 
-public struct GodotBridgeEvent {
-    public enum State: String {
+public struct GodotBridgeEvent: Sendable {
+    public enum State: String, Sendable {
         case attachedExisting
         case attachedCreated
         case detached
@@ -60,8 +60,8 @@ public struct GodotBridgeEvent {
     }
 }
 
-public struct GodotWindowBindingEvent {
-    public enum State: String {
+public struct GodotWindowBindingEvent: Sendable {
+    public enum State: String, Sendable {
         case missingNamedWindow
         case bound
         case rebound
@@ -90,7 +90,7 @@ public struct GodotWindowBindingEvent {
     }
 }
 
-public struct GodotLifecycleEvent {
+public struct GodotLifecycleEvent: Sendable {
     public let label: String
     public let notification: Int32
 

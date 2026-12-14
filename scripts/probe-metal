@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+output="$(scripts/build-root)/Metal"
+mkdir -p "$output"
+target=$(python3.15 -IB -c 'import json; print(json.load(open("../GodotApple/config/apple.json"))["ios"])')
+xcrun --sdk iphonesimulator swiftc -swift-version 6 -warnings-as-errors \
+    -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target "arm64-apple-ios$target-simulator" \
+    Tests/Metal/DeviceProbe.swift -o "$output/probe"
+scripts/with-simulator bash -euc '
+    xcrun simctl bootstatus "$SIMULATOR_ID" -b
+    xcrun simctl spawn "$SIMULATOR_ID" "$1"
+' probe "$output/probe"

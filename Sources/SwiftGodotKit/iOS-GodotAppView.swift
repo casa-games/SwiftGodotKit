@@ -15,14 +15,14 @@ public struct GodotAppView: UIViewRepresentable {
     var view = UIGodotAppView(frame: CGRect.zero)
     let source: String?
     let scene: String?
-    let onReady: ((GodotAppViewHandle) -> Void)?
-    let onMessage: ((VariantDictionary) -> Void)?
+    let onReady: (@MainActor (GodotAppViewHandle) -> Void)?
+    let onMessage: (@MainActor (VariantDictionary) -> Void)?
     
     public init(
         source: String? = nil,
         scene: String? = nil,
-        onReady: ((GodotAppViewHandle) -> Void)? = nil,
-        onMessage: ((VariantDictionary) -> Void)? = nil
+        onReady: (@MainActor (GodotAppViewHandle) -> Void)? = nil,
+        onMessage: (@MainActor (VariantDictionary) -> Void)? = nil
     ) {
         self.source = source
         self.scene = scene
@@ -38,7 +38,7 @@ public struct GodotAppView: UIViewRepresentable {
 
         app.configureLaunch(source: source, scene: scene)
         app.start()
-        view.contentScaleFactor = UIScreen.main.scale
+        view.contentScaleFactor = context.environment.displayScale
         view.isMultipleTouchEnabled = true
         view.app = app
         view.source = source
@@ -76,8 +76,8 @@ public class UIGodotAppView: UIView {
     public var app: GodotApp?
     public var source: String?
     public var scene: String?
-    public var onReady: ((GodotAppViewHandle) -> Void)?
-    public var onMessage: ((VariantDictionary) -> Void)?
+    public var onReady: (@MainActor (GodotAppViewHandle) -> Void)?
+    public var onMessage: (@MainActor (VariantDictionary) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -100,7 +100,10 @@ public class UIGodotAppView: UIView {
             return
         }
         let renderingLayer = Unmanaged<CALayer>.fromOpaque(layerPointer).takeRetainedValue()
-        let size = max(UIScreen.main.bounds.size.width, UIScreen.main.bounds.size.height)
+        // SwiftUI may attach the window after the first layer is created.
+        // Keep a nonempty drawable until layout supplies the view bounds.
+        let initial = window?.windowScene?.screen.bounds.size ?? bounds.size
+        let size = max(1, initial.width, initial.height)
         renderingLayer.frame.size = CGSize(width: size, height: size)
         renderingLayer.contentsScale = self.contentScaleFactor
         
@@ -108,7 +111,7 @@ public class UIGodotAppView: UIView {
         self.renderingLayer = renderingLayer
     }
     
-    deinit {
+    isolated deinit {
         renderingLayer?.removeFromSuperlayer()
         unregisterCallbacks()
     }
@@ -120,10 +123,7 @@ public class UIGodotAppView: UIView {
     }
     
     func resizeWindow() {
-        guard let embedded else {
-            logger.error("UIGodotApPView.resizeWindow invoked with no embedded window")
-            return
-        }
+        guard app?.instance != nil, let embedded else { return }
         
         DisplayServerAppleEmbeddedBridge.resizeWindow(
             embedded,
@@ -162,6 +162,10 @@ public class UIGodotAppView: UIView {
         guard let app else {
             return
         }
+        app.performEngineCall { bindRenderingLayer(to: app) }
+    }
+
+    private func bindRenderingLayer(to app: GodotApp) {
         if renderingLayer == nil {
             commonInit()
         }
@@ -345,8 +349,6 @@ public class UIGodotAppView: UIView {
     }
     
     public override func removeFromSuperview() {
-        displayLink?.invalidate()
-        displayLink = nil
         unregisterCallbacks()
         super.removeFromSuperview()
     }
@@ -363,10 +365,9 @@ public class UIGodotAppView: UIView {
 
     @objc
     func iterate() {
-        if let app, (app.isPaused || !app.isDrawing) {
-            return
-        }
-        if let instance = app?.instance, instance.isStarted() {
+        guard let app, !app.isPaused, app.isDrawing else { return }
+        app.performEngineCall {
+            guard let instance = app.instance, instance.isStarted() else { return }
             if let renderingLayer {
                 let layerPointer = Unmanaged.passUnretained(renderingLayer).toOpaque()
                 libgodot.libgodot_ios_start_rendering_layer(layerPointer)
@@ -375,7 +376,7 @@ public class UIGodotAppView: UIView {
             } else {
                 _ = instance.iteration()
             }
-            app?.pollBridgeAndReadiness()
+            app.pollBridgeAndReadiness()
         }
     }
 }
@@ -412,6 +413,9 @@ private extension UIGodotAppView {
                 },
                 onMessage: { [weak self] message in
                     self?.onMessage?(message)
+                },
+                onDetach: { [weak self] in
+                    self?.detachFromEngine()
                 }
             )
             callbackToken = token
@@ -419,7 +423,16 @@ private extension UIGodotAppView {
     }
 
     func unregisterCallbacks() {
+        callbackApp?.removePendingView(self)
         callbackApp?.unregisterViewCallbacks(id: callbackToken)
+        detachFromEngine()
+    }
+
+    func detachFromEngine() {
+        displayLink?.invalidate()
+        displayLink = nil
+        embedded = nil
+        didEmitDisplayServerNotEmbeddedWarning = false
         callbackToken = nil
         callbackApp = nil
     }

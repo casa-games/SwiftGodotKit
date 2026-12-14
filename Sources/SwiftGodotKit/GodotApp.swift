@@ -14,12 +14,18 @@ import Dispatch
 import UIKit
 #endif
 
+@MainActor
 public final class GodotAppViewHandle {
     private weak var app: GodotApp?
     fileprivate var viewId: Int64?
 
     internal init(app: GodotApp) {
         self.app = app
+    }
+
+    fileprivate func invalidate() {
+        app = nil
+        viewId = nil
     }
 
     public func pause() {
@@ -31,13 +37,13 @@ public final class GodotAppViewHandle {
     }
 
     public func getRoot() -> Node? {
-        guard let sceneTree = Engine.getMainLoop() as? SceneTree else { return nil }
+        guard let instance = app?.instance, instance.isStarted(),
+              let sceneTree = Engine.getMainLoop() as? SceneTree else { return nil }
         return sceneTree.root
     }
 
     public func isReady() -> Bool {
-        guard let app, let instance = app.instance, instance.isStarted() else { return false }
-        return getRoot() != nil
+        getRoot() != nil
     }
 
     public func emitMessage(_ message: VariantDictionary) {
@@ -56,12 +62,14 @@ public final class GodotAppViewHandle {
 private struct ViewCallback {
     let handle: GodotAppViewHandle
     let viewId: Int64
-    let onReady: ((GodotAppViewHandle) -> Void)?
-    let onMessage: ((VariantDictionary) -> Void)?
+    let onReady: (@MainActor (GodotAppViewHandle) -> Void)?
+    let onMessage: (@MainActor (VariantDictionary) -> Void)?
+    let onDetach: (@MainActor () -> Void)?
     var didSendReady = false
 }
 
 /// You create a single Godot App per application, this contains your game PCK
+@MainActor
 @Observable
 public class GodotApp: ObservableObject {
     let path: String
@@ -70,26 +78,33 @@ public class GodotApp: ObservableObject {
     let displayDriver: String
     let extraArgs: [String]
     let maxTouchCount = 32
-    @ObservationIgnored var pendingStart = Set<TTGodotAppView>()
-    @ObservationIgnored var pendingLayout = Set<TTGodotAppView>()
-    @ObservationIgnored var pendingWindow = Set<TTGodotWindow>()
+    // Views retain the app. Queuing them strongly would keep a failed launch alive.
+    @ObservationIgnored private let pendingStart = NSHashTable<TTGodotAppView>.weakObjects()
+    @ObservationIgnored private let pendingLayout = NSHashTable<TTGodotAppView>.weakObjects()
+    @ObservationIgnored private let pendingWindow = NSHashTable<TTGodotWindow>.weakObjects()
+    @ObservationIgnored private var isStarting = false
+    @ObservationIgnored private var isStopping = false
+    @ObservationIgnored private var stopRequested = false
+    @ObservationIgnored private var callDepth = 0
+    @ObservationIgnored private var pendingMessages: [UUID: VariantDictionary] = [:]
 
     #if os(macOS)
     internal let appDelegate: GodotAppDelegate
     #endif
 
     #if os(iOS)
+    @ObservationIgnored let windows = NSHashTable<TTGodotWindow>.weakObjects()
     @ObservationIgnored var touches: [UITouch?] = []
     @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []
     #endif
     
     /// The Godot instance for this host, if it was successfully created
-    @ObservationIgnored public var instance: GodotInstance?
+    @ObservationIgnored private(set) var instance: GodotInstance?
     @ObservationIgnored public private(set) var isPaused = false
     @ObservationIgnored public private(set) var isDrawing = true
     @ObservationIgnored private var hostBridge: SwiftGodotHostBridge?
     @ObservationIgnored private var callbacks: [UUID: ViewCallback] = [:]
-    @ObservationIgnored private var runtimeEventHandlers: [UUID: (GodotAppEvent) -> Void] = [:]
+    @ObservationIgnored private var runtimeEventHandlers: [UUID: @MainActor (GodotAppEvent) -> Void] = [:]
     @ObservationIgnored private var launchSourceOverride: String?
     @ObservationIgnored private var launchSceneOverride: String?
     @ObservationIgnored private var nextViewId: Int64 = 1
@@ -154,7 +169,7 @@ public class GodotApp: ObservableObject {
         #endif
     }
 
-    deinit {
+    isolated deinit {
         #if os(iOS)
         for observer in lifecycleObservers {
             NotificationCenter.default.removeObserver(observer)
@@ -163,33 +178,43 @@ public class GodotApp: ObservableObject {
         #endif
     }
 
-    public func startPending() {
+    func startPending() {
         guard instance != nil else { return }
 
-        for view in pendingStart {
+        let starts = pendingStart.allObjects
+        pendingStart.removeAllObjects()
+        for view in starts where !stopRequested {
             view.startGodotInstance()
         }
-        pendingStart.removeAll()
 
-        for view in pendingLayout {
+        let layouts = pendingLayout.allObjects
+        pendingLayout.removeAllObjects()
+        for view in layouts {
 #if os(macOS)
             view.needsLayout = true
 #else
             view.setNeedsLayout()
 #endif
         }
-        pendingLayout.removeAll()
 
         drainPendingWindows()
     }
 
     @discardableResult
     public func start() -> Bool {
+        guard !isStarting, !isStopping, !stopRequested else { return false }
+        isStarting = true
+        defer { isStarting = false }
+        performEngineCall { startEngine() }
+        return instance != nil
+    }
+
+    private func startEngine() {
         if instance != nil {
             if isPaused {
                 resume()
             }
-            return true
+            return
         }
 
         #if os(iOS)
@@ -198,9 +223,10 @@ public class GodotApp: ObservableObject {
         let scene = normalizedScene(launchSceneOverride)
         let sourcePath = normalizedPath(launchSourceOverride) ?? path
         guard let startupSource = validateStartupSource(sourcePath: sourcePath, scene: scene) else {
-            return false
+            return
         }
 
+        guard !stopRequested else { return }
         var args: [String] = []
         switch startupSource {
         case .directory(let directory):
@@ -229,11 +255,8 @@ public class GodotApp: ObservableObject {
             args.append(scene)
         }
         args.append(contentsOf: extraArgs)
-        Logger.App.info("GodotApp.start path=\(self.path, privacy: .public)")
-        Logger.App.info("GodotApp.start args=\(args.joined(separator: " "), privacy: .public)")
+        Logger.App.info("GodotApp.start renderer=\(self.renderingMethod, privacy: .public)")
 
-        ensureHostBridgeTypeRegistration()
-        
         instance = GodotInstance.create(args: args)
         guard let instance else {
             Logger.App.error("GodotApp.start failed to create GodotInstance")
@@ -246,7 +269,7 @@ public class GodotApp: ObservableObject {
                     )
                 )
             )
-            return false
+            return
         }
         isPaused = false
         Logger.App.info("GodotApp.start created instance. isStarted=\(instance.isStarted())")
@@ -255,38 +278,71 @@ public class GodotApp: ObservableObject {
         NSApplication.shared.delegate = appDelegate
 #endif
 
+        guard !stopRequested else { return }
         startPending()
         pollBridgeAndReadiness()
-        
-        return true
     }
 
-    public func stop() {
-        guard let instance else { return }
-        Logger.App.info("GodotApp.stop destroying GodotInstance")
-        if hostBridge != nil {
-            emitRuntimeEvent(.bridge(GodotBridgeEvent(state: .detached)))
+    /// Finish an active Swift/native call before destroying the objects it still uses.
+    /// Main-actor isolation alone does not prevent synchronous callbacks from reentering stop().
+    func performEngineCall(_ body: () -> Void) {
+        guard !isStopping, !stopRequested else { return }
+        callDepth += 1
+        defer {
+            callDepth -= 1
+            if callDepth == 0 && stopRequested { stop() }
         }
-        GodotInstance.destroy(instance: instance)
-        self.instance = nil
-        self.hostBridge = nil
+        body()
+    }
+
+    /// Detach views and release queued native values while the engine can still free them.
+    public func stop() {
+        guard !isStopping else { return }
+        guard callDepth == 0 else {
+            stopRequested = true
+            return
+        }
+        isStopping = true
+        stopRequested = false
+        defer { isStopping = false }
+        let engine = instance
+        instance = nil
+        let wasAttached = hostBridge != nil
+        hostBridge?.onMessageToHost = nil
+        hostBridge = nil
+        pendingMessages.removeAll()
+        pendingStart.removeAllObjects()
+        pendingLayout.removeAllObjects()
+        pendingWindow.removeAllObjects()
+        for id in Array(callbacks.keys) { unregisterViewCallbacks(id: id) }
+        #if os(iOS)
+        touches.removeAll()
+        for window in windows.allObjects { window.detachFromEngine() }
+        #endif
+        if let engine { GodotInstance.destroy(instance: engine) }
         isPaused = false
         isDrawing = true
+        if wasAttached {
+            emitRuntimeEvent(.bridge(GodotBridgeEvent(state: .detached)))
+        }
+        runtimeEventHandlers.removeAll()
     }
 
     public func pause() {
         guard let instance else { return }
-        if !isPaused {
-            instance.pause()
+        performEngineCall {
+            guard !isPaused else { return }
             isPaused = true
+            instance.pause()
         }
     }
 
     public func resume() {
         guard let instance else { return }
-        if isPaused {
-            instance.resume()
+        performEngineCall {
+            guard isPaused else { return }
             isPaused = false
+            instance.resume()
         }
     }
 
@@ -298,7 +354,9 @@ public class GodotApp: ObservableObject {
         isDrawing = false
     }
 
-    public func runOnGodotThread(async: Bool = true, _ block: @escaping () -> Void) {
+    /// iOS hosts start and advance the engine on the main actor.
+    /// From a background task, await this call to hop onto that actor.
+    public func runOnGodotThread(_ block: @MainActor () -> Void) {
         guard let instance else {
             Logger.App.error("runOnGodotThread called before Godot instance was created")
             emitRuntimeEvent(
@@ -313,21 +371,7 @@ public class GodotApp: ObservableObject {
         }
         guard instance.isStarted() else { return }
 
-        let invoke = { [weak self] in
-            guard let self, let instance = self.instance, instance.isStarted() else { return }
-            block()
-        }
-
-        if Thread.isMainThread {
-            invoke()
-            return
-        }
-
-        if async {
-            DispatchQueue.main.async(execute: invoke)
-        } else {
-            DispatchQueue.main.sync(execute: invoke)
-        }
+        performEngineCall(block)
     }
 
     #if os(iOS)
@@ -338,7 +382,7 @@ public class GodotApp: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.applicationDidBecomeActive()
+            MainActor.assumeIsolated { self?.applicationDidBecomeActive() }
         }
 
         let willResignActive = center.addObserver(
@@ -346,7 +390,7 @@ public class GodotApp: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.applicationDidResignActive()
+            MainActor.assumeIsolated { self?.applicationDidResignActive() }
         }
 
         let didEnterBackground = center.addObserver(
@@ -354,7 +398,7 @@ public class GodotApp: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.applicationDidEnterBackground()
+            MainActor.assumeIsolated { self?.applicationDidEnterBackground() }
         }
 
         let willEnterForeground = center.addObserver(
@@ -362,7 +406,7 @@ public class GodotApp: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.applicationWillEnterForeground()
+            MainActor.assumeIsolated { self?.applicationWillEnterForeground() }
         }
 
         lifecycleObservers = [didBecomeActive, willResignActive, didEnterBackground, willEnterForeground]
@@ -415,15 +459,24 @@ public class GodotApp: ObservableObject {
     }
 
     func queueStart(_ godotAppView: TTGodotAppView) {
-        pendingStart.insert(godotAppView)
+        pendingStart.add(godotAppView)
     }
 
     func queueLayout(_ godotAppView: TTGodotAppView) {
-        pendingLayout.insert(godotAppView)
+        pendingLayout.add(godotAppView)
     }
 
     func queueGodotWindow(_ godotWindow: TTGodotWindow) {
-        pendingWindow.insert(godotWindow)
+        pendingWindow.add(godotWindow)
+    }
+
+    func removePendingView(_ view: TTGodotAppView) {
+        pendingStart.remove(view)
+        pendingLayout.remove(view)
+    }
+
+    func removePendingWindow(_ window: TTGodotWindow) {
+        pendingWindow.remove(window)
     }
 
     public func configureLaunch(source: String? = nil, scene: String? = nil) {
@@ -442,76 +495,57 @@ public class GodotApp: ObservableObject {
     @discardableResult
     func registerViewCallbacks(
         handle: GodotAppViewHandle,
-        onReady: ((GodotAppViewHandle) -> Void)?,
-        onMessage: ((VariantDictionary) -> Void)?
+        onReady: (@MainActor (GodotAppViewHandle) -> Void)?,
+        onMessage: (@MainActor (VariantDictionary) -> Void)?,
+        onDetach: (@MainActor () -> Void)? = nil
     ) -> UUID {
         let viewId = nextViewId
         nextViewId += 1
         handle.viewId = viewId
 
         let id = UUID()
-        callbacks[id] = ViewCallback(handle: handle, viewId: viewId, onReady: onReady, onMessage: onMessage)
+        callbacks[id] = ViewCallback(handle: handle, viewId: viewId, onReady: onReady, onMessage: onMessage, onDetach: onDetach)
         notifyReadyIfPossible(for: id)
         return id
     }
 
     func unregisterViewCallbacks(id: UUID?) {
-        guard let id else { return }
-        callbacks[id] = nil
+        guard let id, let entry = callbacks.removeValue(forKey: id) else { return }
+        entry.handle.invalidate()
+        entry.onDetach?()
     }
 
     @discardableResult
-    public func registerEventHandler(_ handler: @escaping (GodotAppEvent) -> Void) -> UUID {
+    public func registerEventHandler(_ handler: @escaping @MainActor (GodotAppEvent) -> Void) -> UUID {
         let id = UUID()
-        if Thread.isMainThread {
-            runtimeEventHandlers[id] = handler
-        } else {
-            DispatchQueue.main.sync {
-                runtimeEventHandlers[id] = handler
-            }
-        }
+        runtimeEventHandlers[id] = handler
         return id
     }
 
     public func unregisterEventHandler(_ id: UUID?) {
         guard let id else { return }
-        if Thread.isMainThread {
-            runtimeEventHandlers[id] = nil
-        } else {
-            DispatchQueue.main.sync {
-                runtimeEventHandlers[id] = nil
-            }
-        }
+        runtimeEventHandlers[id] = nil
     }
 
     func emitRuntimeEvent(_ event: GodotAppEvent) {
-        let dispatch = { [weak self] in
-            guard let self else { return }
-            let handlers = Array(self.runtimeEventHandlers.values)
-            guard !handlers.isEmpty else { return }
-            for handler in handlers {
-                handler(event)
-            }
-        }
-
-        if Thread.isMainThread {
-            dispatch()
-        } else {
-            DispatchQueue.main.async(execute: dispatch)
+        // Snapshot IDs, not closures. A handler may revoke another subscription.
+        for id in Array(runtimeEventHandlers.keys) where !stopRequested {
+            runtimeEventHandlers[id]?(event)
         }
     }
 
     func pollBridgeAndReadiness() {
+        guard !stopRequested else { return }
         drainPendingWindows()
         _ = ensureHostBridgeAttached()
         notifyReadyIfPossible()
     }
 
     private func drainPendingWindows() {
-        guard !pendingWindow.isEmpty else { return }
-        let windows = pendingWindow
-        pendingWindow.removeAll()
-        for window in windows {
+        guard pendingWindow.count > 0 else { return }
+        let windows = pendingWindow.allObjects
+        pendingWindow.removeAllObjects()
+        for window in windows where !stopRequested {
             window.initGodotWindow()
         }
     }
@@ -545,27 +579,34 @@ public class GodotApp: ObservableObject {
         }
         callback.didSendReady = true
         callbacks[id] = callback
-        if let onReady = callback.onReady {
-            let handle = callback.handle
-            DispatchQueue.main.async {
-                onReady(handle)
-            }
+        guard callback.onReady != nil else { return }
+        DispatchQueue.main.async { [weak self, weak instance] in
+            guard let self, let instance, self.instance === instance,
+                  let current = self.callbacks[id] else { return }
+            self.performEngineCall { current.onReady?(current.handle) }
         }
     }
 
     private func broadcastMessage(_ message: VariantDictionary) {
         let targetViewId = BridgeRouting.routedViewId(from: message)
-        let messageCallbacks = callbacks.values.compactMap { callback -> ((VariantDictionary) -> Void)? in
-            guard targetViewId == nil || callback.viewId == targetViewId else {
-                return nil
-            }
-            return callback.onMessage
+        let recipients = callbacks.compactMap { id, callback -> UUID? in
+            guard callback.onMessage != nil,
+                  targetViewId == nil || callback.viewId == targetViewId else { return nil }
+            return id
         }
-        guard !messageCallbacks.isEmpty else { return }
+        guard instance != nil, !recipients.isEmpty else { return }
 
-        DispatchQueue.main.async {
-            for onMessage in messageCallbacks {
-                onMessage(message)
+        // The queued closure owns only a token. stop() drops the native dictionary
+        // before shutdown even if the main queue has not yet delivered this message.
+        let token = UUID()
+        pendingMessages[token] = message
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.performEngineCall {
+                guard let payload = self.pendingMessages.removeValue(forKey: token) else { return }
+                for id in recipients where !self.stopRequested {
+                    self.callbacks[id]?.onMessage?(payload)
+                }
             }
         }
     }
@@ -577,7 +618,7 @@ public class GodotApp: ObservableObject {
         }
         let root = sceneTree.root
 
-        if let hostBridge, hostBridge.getParent() != nil {
+        if let hostBridge, hostBridge.handle != nil, hostBridge.getParent() != nil {
             return hostBridge
         }
 
@@ -617,7 +658,7 @@ public class GodotApp: ObservableObject {
     private func validateStartupSource(sourcePath: String, scene: String?) -> StartupSource? {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: sourcePath, isDirectory: &isDirectory) else {
-            Logger.App.error("GodotApp.start failed: source path does not exist: \(sourcePath, privacy: .public)")
+            Logger.App.error("GodotApp.start failed: source path does not exist: \(sourcePath, privacy: .private)")
             emitRuntimeEvent(
                 .startupFailure(
                     GodotStartupFailureEvent(
@@ -633,7 +674,7 @@ public class GodotApp: ObservableObject {
         if isDirectory.boolValue {
             let projectFile = sourcePath + "/project.godot"
             guard FileManager.default.fileExists(atPath: projectFile) else {
-                Logger.App.error("GodotApp.start failed: missing project.godot in source directory: \(sourcePath, privacy: .public)")
+                Logger.App.error("GodotApp.start failed: missing project.godot in source directory: \(sourcePath, privacy: .private)")
                 emitRuntimeEvent(
                     .startupFailure(
                         GodotStartupFailureEvent(
@@ -648,7 +689,7 @@ public class GodotApp: ObservableObject {
 
             let cacheFile = sourcePath + "/.godot/global_script_class_cache.cfg"
             if !FileManager.default.fileExists(atPath: cacheFile) {
-                Logger.App.warning("GodotApp.start warning: missing global script cache at \(cacheFile, privacy: .public). Godot will need to rebuild cache.")
+                Logger.App.warning("GodotApp.start warning: missing global script cache at \(cacheFile, privacy: .private). Godot will need to rebuild cache.")
                 emitRuntimeEvent(
                     .warning(
                         GodotWarningEvent(
@@ -661,7 +702,7 @@ public class GodotApp: ObservableObject {
 
             if let scene, let scenePath = resolveScenePathForValidation(scene: scene, sourceDirectory: sourcePath) {
                 guard FileManager.default.fileExists(atPath: scenePath) else {
-                    Logger.App.error("GodotApp.start failed: scene does not exist: \(scenePath, privacy: .public)")
+                    Logger.App.error("GodotApp.start failed: scene does not exist: \(scenePath, privacy: .private)")
                     emitRuntimeEvent(
                         .startupFailure(
                             GodotStartupFailureEvent(
@@ -681,7 +722,7 @@ public class GodotApp: ObservableObject {
         if let scene {
             if scene.hasPrefix("/") {
                 if !FileManager.default.fileExists(atPath: scene) {
-                    Logger.App.error("GodotApp.start failed: absolute scene path does not exist: \(scene, privacy: .public)")
+                    Logger.App.error("GodotApp.start failed: absolute scene path does not exist: \(scene, privacy: .private)")
                     emitRuntimeEvent(
                         .startupFailure(
                             GodotStartupFailureEvent(
@@ -694,7 +735,7 @@ public class GodotApp: ObservableObject {
                     return nil
                 }
             } else if scene.hasPrefix("file://"), let scenePath = normalizedPath(scene), !FileManager.default.fileExists(atPath: scenePath) {
-                Logger.App.error("GodotApp.start failed: file scene path does not exist: \(scenePath, privacy: .public)")
+                Logger.App.error("GodotApp.start failed: file scene path does not exist: \(scenePath, privacy: .private)")
                 emitRuntimeEvent(
                     .startupFailure(
                         GodotStartupFailureEvent(
@@ -706,7 +747,7 @@ public class GodotApp: ObservableObject {
                 )
                 return nil
             } else if !scene.hasPrefix("res://") && !scene.contains("://") {
-                Logger.App.warning("GodotApp.start warning: scene '\(scene, privacy: .public)' is relative while launching from a pack file; validation is limited.")
+                Logger.App.warning("GodotApp.start warning: scene '\(scene, privacy: .private)' is relative while launching from a pack file; validation is limited.")
                 emitRuntimeEvent(
                     .warning(
                         GodotWarningEvent(
@@ -733,7 +774,7 @@ public class GodotApp: ObservableObject {
             return scene
         }
         if scene.contains("://") {
-            Logger.App.warning("GodotApp.start warning: skipping filesystem validation for scene URI: \(scene, privacy: .public)")
+            Logger.App.warning("GodotApp.start warning: skipping filesystem validation for scene URI: \(scene, privacy: .private)")
             emitRuntimeEvent(
                 .warning(
                     GodotWarningEvent(
@@ -750,7 +791,7 @@ public class GodotApp: ObservableObject {
     #if os(iOS)
     func getTouchId(touch: UITouch) -> Int {
         var first = -1
-        for i in 0 ... maxTouchCount - 1 {
+        for i in touches.indices {
             if first == -1 && touches[i] == nil {
                 first = i;
                 continue;
