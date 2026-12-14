@@ -12,28 +12,24 @@ changing the engine, the bindings or the host.
 
 ## Start here
 
-This source preview uses three sibling checkouts. GodotApple builds the
+The v0.1.0 source release uses three sibling checkouts. GodotApple builds the
 engine, SwiftGodot generates the Swift bindings, and SwiftGodotKit connects
 both to SwiftUI. Only the Kit and the bindings are Swift package dependencies
 of the example app.
 
-Use an Apple silicon Mac with macOS 27.2.1, Xcode 27.2 (Swift 6.4.2), the
+Use an Apple silicon Mac with macOS 27.2 or newer, Xcode 27.2 (Swift 6.4.2), the
 iOS 27.2 Simulator runtime, XcodeGen 2.49.1, Python 3.15.3 and uv 0.13.15.
 Install the [official Godot 4.8 stable editor](https://github.com/godotengine/godot-builds/releases/tag/4.8-stable).
 Both arm64 slices target iOS 27.2. See [compatibility](COMPATIBILITY.md)
 for the complete tool and dependency list.
 
-Run these commands in a new directory. The explicit revisions select the
-reviewed source even if a fork opens on an upstream branch. Detached HEAD
-is expected. Create a branch before making your own changes.
+Clone the matching tags in a new directory. Git checks out each tag in
+detached HEAD mode. Create a branch before making your own changes.
 
 ```sh
-git clone --no-checkout https://github.com/casa-games/GodotApple.git
-git -C GodotApple switch --detach a7b725c9a5b86faae7d037273374f12b30a7052c
-git clone --no-checkout https://github.com/casa-games/SwiftGodot.git
-git -C SwiftGodot switch --detach 588851a99fcc46c5b31be9cd34852bc95783ec10
-git clone --no-checkout https://github.com/casa-games/SwiftGodotKit.git
-git -C SwiftGodotKit switch --detach f4df32ed65e392d9d037627cc1aedcc7ca18569f
+git clone --branch v0.1.0 --depth 1 https://github.com/casa-games/GodotApple.git
+git clone --branch v0.1.0 --depth 1 https://github.com/casa-games/SwiftGodot.git
+git clone --branch v0.1.0 --depth 1 https://github.com/casa-games/SwiftGodotKit.git
 ```
 
 Set `GODOT_BIN` to the executable inside the editor app. Build and stage the

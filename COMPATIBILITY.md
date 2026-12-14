@@ -7,7 +7,7 @@ in Swift 6 language mode. The only binary dependency is the native engine.
 
 | Owner | Reviewed inputs | How to check them |
 | --- | --- | --- |
-| GodotApple | macOS 27.2.1, Xcode 27.2, Apple Swift 6.4.2, macOS and iOS SDKs 27.2, Python 3.15.3, uv 0.13.15 and SCons 4.11.1 | `make doctor` in GodotApple validates the local toolchain. `make verify-artifact` checks each member of both static archives. |
+| GodotApple | macOS 27.2 minimum, Xcode 27.2, Apple Swift 6.4.2, macOS and iOS SDKs 27.2, Python 3.15.3, uv 0.13.15 and SCons 4.11.1 | `make doctor` in GodotApple validates the local toolchain. `make verify-artifact` checks each member of both static archives. |
 | SwiftGodot | SwiftSyntax 604.0.0 and ArgumentParser 1.8.2. DocC also resolves DocC Plugin 1.5.0 and SymbolKit 1.0.0. | Check `Package.resolved` and `Dependencies/DocC.resolved` independently. Run `make verify` and `make build-docs` there. |
 | SwiftGodotKit | XcodeGen 2.49.1, iOS 27.2, a sibling SwiftGodot checkout and the staged engine | Run `make doctor` and `make verify-host` here. The samples compare their package graphs, checkout revisions, compiled binding objects and engine archive with the reviewed inputs. |
 
@@ -17,6 +17,12 @@ and [SwiftGodotKit](https://github.com/migueldeicaza/SwiftGodotKit/commit/b361ea
 The bindings adapt selected ideas from
 [Cafecito Games](https://github.com/cafecito-games/SwiftGodot/commit/c12e61bd58b7f15bd462ad7966ddd7a3e85de788).
 GodotApple keeps a small patch and builds from a checksum-pinned engine archive.
+
+The macOS minimum applies to the build host and both SwiftGodot package
+manifests. The iOS deployment target and SDK pins are independent. A macOS
+patch upgrade requires a local engine rebuild to refresh its receipt. The
+SwiftGodot Actions workflow is manual. Run the full suite locally before
+publishing a release.
 
 ## Refresh the stack
 

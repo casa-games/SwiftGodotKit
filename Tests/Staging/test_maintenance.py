@@ -31,6 +31,8 @@ class MaintenanceTests(TestCase):
         self.assertEqual(compare("iOS", "27.2", "27.3"), "upgrade")
         self.assertEqual(compare("Swift (upstream)", "6.4.2", "6.4.3"), "review Xcode compiler")
         self.assertEqual(compare("macOS", "27.2.1", "27.2"), "check feed")
+        self.assertEqual(compare("macOS", "27.2", "27.2.1"), "OS patch, keep host minimum")
+        self.assertEqual(compare("macOS", "27.2", "27.3"), "upgrade")
 
     def test_raise_constraints_across_major_releases_without_downgrading(self):
         text = '.package(url: "https://github.com/swiftlang/swift-syntax", from: "603.0.2")'

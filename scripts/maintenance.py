@@ -134,6 +134,8 @@ def compare(name, current, newest):
         return "check feed"
     if name == "iOS" and old[:2] == new[:2]:
         return "OS patch, keep SDK"
+    if name == "macOS" and old[:2] == new[:2]:
+        return "OS patch, keep host minimum"
     if name == "Swift (upstream)":
         return "review Xcode compiler"
     return "upgrade"
