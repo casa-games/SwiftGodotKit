@@ -26,8 +26,10 @@ run() {
     if [[ "$log" == */simulator.log ]]; then
         grep -E 'Test run with [1-9][0-9]* tests .* passed' "$log"
     fi
-    grep -E '^\*\* (BUILD|TEST) SUCCEEDED' "$log"
+    grep -E '^\*\* (TEST BUILD|TEST) SUCCEEDED' "$log"
 }
 run simulator -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -configuration Debug \
     -parallel-testing-enabled NO test
-run device -destination 'generic/platform=iOS' -configuration Release build
+# Swift packages default to coverage, including the sandboxed generator.
+# Xcode accepts the opt-out only on a test action. Build without installing.
+run device -destination 'generic/platform=iOS' -configuration Release build-for-testing

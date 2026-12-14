@@ -61,8 +61,12 @@ for [dependency reviews](COMPATIBILITY.md#refresh-the-stack).
 
 ## Embed the engine
 
-Add SwiftGodotKit as a local package dependency, link its library, and include
-a Godot 4.8 pack named `main.pck` in your app's resources.
+Add both Swift packages locally. Link SwiftGodotKit and embed the dynamic
+SwiftGodot framework in the app. For XcodeGen set `embed: true` on the
+SwiftGodot product, as in [Signal](Examples/AppleHost/project.yml).
+A simulator can load the framework from DerivedData even when the device
+bundle is incomplete. Include a Godot 4.8 pack named `main.pck` in the app
+resources.
 
 ```swift
 import SwiftUI

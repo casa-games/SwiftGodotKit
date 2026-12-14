@@ -28,6 +28,7 @@ targets:
     dependencies:
       - package: SwiftGodot
         product: SwiftGodot
+        embed: true
       - package: SwiftGodotKit
         product: SwiftGodotKit
     settings:

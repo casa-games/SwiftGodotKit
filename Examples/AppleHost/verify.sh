@@ -16,7 +16,7 @@ build() {
     shift 3
     if ! xcodebuild -project AppleHost.xcodeproj -scheme AppleHost \
         -derivedDataPath "$output" -jobs "${JOBS:-4}" -onlyUsePackageVersionsFromResolvedFile \
-        -enableCodeCoverage NO ARCHS=arm64 CODE_SIGNING_ALLOWED=NO "$@" >"$log" 2>&1; then
+        ARCHS=arm64 CODE_SIGNING_ALLOWED=NO "$@" >"$log" 2>&1; then
         grep -E 'error:|failed|Failure' "$log" | head -20 >&2 || true
         tail -10 "$log" >&2
         exit 1
@@ -27,7 +27,7 @@ build() {
     python3.15 -IB check_product.py "$products/AppleHost.app"
 }
 build simulator Debug-iphonesimulator ios-arm64-simulator \
-    -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO build-for-testing
+    -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO -enableCodeCoverage NO build-for-testing
 xcodebuild -project AppleHost.xcodeproj -scheme AppleHost -derivedDataPath "$output" \
     -onlyUsePackageVersionsFromResolvedFile ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
     -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO \
