@@ -13,7 +13,7 @@ run() {
     local log="$destination/$1.log"
     shift
     if ! xcodebuild -scheme SwiftGodotKit -derivedDataPath "$destination" \
-        ARCHS=arm64 CODE_SIGNING_ALLOWED=NO LM_SKIP_METADATA_EXTRACTION=YES -enableCodeCoverage NO \
+        ARCHS=arm64 CODE_SIGNING_ALLOWED=NO LM_SKIP_METADATA_EXTRACTION=YES \
         "$@" > "$log" 2>&1; then
         tail -80 "$log" >&2
         exit 1
@@ -38,5 +38,5 @@ run() {
 id=$(xcrun simctl create "SwiftGodotKit tests $$" "${DEVICE_TYPE:-com.apple.CoreSimulator.SimDeviceType.iPhone-17e}")
 trap 'xcrun simctl delete "$id"' EXIT
 run simulator -destination "platform=iOS Simulator,id=$id" -configuration Debug \
-    -parallel-testing-enabled NO test
+    -parallel-testing-enabled NO -enableCodeCoverage NO test
 run device -destination 'generic/platform=iOS' -configuration Release build
