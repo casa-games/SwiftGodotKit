@@ -1,41 +1,35 @@
 #!/bin/bash
-# Verify a single binding provider with separate build products for each mode.
 set -euo pipefail
 cd "$(dirname "$0")"
-mode=${1:-source}
-case "$mode" in
-    binary) export SWIFTGODOT_FROM_SOURCE=0 ;;
-    source) export SWIFTGODOT_FROM_SOURCE=1 ;;
-    *) echo "Usage: $0 [binary|source]" >&2; exit 2 ;;
-esac
-: "${SIMULATOR_ID:?Supply the UDID of your test iPhone Simulator}"
-if [[ ! -d ../../libgodot.xcframework ]]; then
-    echo "Run scripts/stage-runtime.sh from SwiftGodotKit first." >&2
-    exit 1
+[[ $# == 0 ]] || { echo 'Usage: ./verify.sh' >&2; exit 2; }
+if [[ -z "${SIMULATOR_ID:-}" ]]; then
+    exec ../../scripts/with-simulator ./verify.sh
 fi
-./pack.sh
-xcodegen generate --spec "$mode.yml"
-# Keep dependency checkouts outside the project folder. Xcode can otherwise
-# repeatedly resolve the package graph as its own workspace changes.
-output="../../build/AppleHost-$mode"
+../../scripts/stage-runtime.sh --check
+./generate.sh
+output="${KIT_BUILD_ROOT:-$PWD/../../build}/AppleHost"
 mkdir -p "$output"
-# Build settings catch compiler diagnostics. Check the log too for warnings
-# from packaging steps such as Info.plist generation.
+lock=AppleHost.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 build() {
-    local log="$output/$1.log"
-    shift
+    local log="$output/$1.log" products="$output/Build/Products/$2" slice="$3"
+    shift 3
     if ! xcodebuild -project AppleHost.xcodeproj -scheme AppleHost \
-        -derivedDataPath "$output" -jobs "${JOBS:-4}" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO "$@" >"$log" 2>&1; then
-        grep -E 'error:|failed|Failure' "$log" | head -40 >&2 || true
-        tail -20 "$log" >&2
+        -derivedDataPath "$output" -jobs "${JOBS:-4}" -onlyUsePackageVersionsFromResolvedFile \
+        ARCHS=arm64 CODE_SIGNING_ALLOWED=NO "$@" >"$log" 2>&1; then
+        grep -E 'error:|failed|Failure' "$log" | head -20 >&2 || true
+        tail -10 "$log" >&2
         exit 1
     fi
-    if grep -iE '(^|[[:space:]])warning:|LLVM Profile Error:' "$log" >&2; then exit 1; fi
-    tail -4 "$log"
+    cmp Package.resolved "$lock"
+    python3 -IB ../../scripts/check_graph.py --derived-data "$output" --log "$log" \
+        --lock "$lock" --product-dir "$products" --slice "$slice"
+    python3 -IB check_product.py "$products/AppleHost.app"
 }
-echo "Building the unsigned iPhone application"
-build iphone -destination 'generic/platform=iOS' -configuration Release build
-python3 -IB check_product.py "$output/Build/Products/Release-iphoneos/AppleHost.app" "$mode"
-echo "Testing the simulator host"
-build simulator -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO -enableCodeCoverage NO test
-python3 -IB check_product.py "$output/Build/Products/Debug-iphonesimulator/AppleHost.app" "$mode"
+build simulator Debug-iphonesimulator ios-arm64-simulator \
+    -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO -enableCodeCoverage NO build-for-testing
+xcodebuild -project AppleHost.xcodeproj -scheme AppleHost -derivedDataPath "$output" \
+    -onlyUsePackageVersionsFromResolvedFile ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+    -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO \
+    -enableCodeCoverage NO test-without-building >"$output/ui.log" 2>&1 || { tail -35 "$output/ui.log"; exit 1; }
+grep 'Test Case .* passed' "$output/ui.log"
+build iphone Release-iphoneos ios-arm64 -destination 'generic/platform=iOS' -configuration Release build
