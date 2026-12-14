@@ -38,7 +38,7 @@ public struct GodotAppView: UIViewRepresentable {
 
         app.configureLaunch(source: source, scene: scene)
         app.start()
-        view.contentScaleFactor = UIScreen.main.scale
+        view.contentScaleFactor = context.environment.displayScale
         view.isMultipleTouchEnabled = true
         view.app = app
         view.source = source
@@ -100,7 +100,10 @@ public class UIGodotAppView: UIView {
             return
         }
         let renderingLayer = Unmanaged<CALayer>.fromOpaque(layerPointer).takeRetainedValue()
-        let size = max(UIScreen.main.bounds.size.width, UIScreen.main.bounds.size.height)
+        // SwiftUI may attach the window after the first layer is created.
+        // Keep a nonempty drawable until layout supplies the view bounds.
+        let initial = window?.windowScene?.screen.bounds.size ?? bounds.size
+        let size = max(1, initial.width, initial.height)
         renderingLayer.frame.size = CGSize(width: size, height: size)
         renderingLayer.contentsScale = self.contentScaleFactor
         

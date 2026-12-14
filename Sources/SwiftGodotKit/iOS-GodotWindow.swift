@@ -25,7 +25,7 @@ public struct GodotWindow: UIViewRepresentable {
         }
         
         app.start()
-        view.contentScaleFactor = UIScreen.main.scale
+        view.contentScaleFactor = context.environment.displayScale
         view.isMultipleTouchEnabled = true
         
         view.node = node
@@ -62,7 +62,10 @@ public class UIGodotWindow: UIView {
     
     private func commonInit() {
         let windowLayer = CAMetalLayer()
-        let size = max(UIScreen.main.bounds.size.width, UIScreen.main.bounds.size.height)
+        // SwiftUI may attach the window after the first layer is created.
+        // Keep a nonempty drawable until layout supplies the view bounds.
+        let initial = window?.windowScene?.screen.bounds.size ?? bounds.size
+        let size = max(1, initial.width, initial.height)
         windowLayer.frame.size = CGSize(width: size, height: size)
         windowLayer.contentsScale = self.contentScaleFactor
         windowLayer.backgroundColor = CGColor(red: 1.0, green: 0.0, blue: 0.0, alpha: 1.0)
