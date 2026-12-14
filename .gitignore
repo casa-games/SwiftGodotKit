@@ -11,3 +11,6 @@ DerivedData/
 *.xcframework
 *.a
 *.dylib
+
+# The top-level developer checkout can resolve either binding provider.
+/Package.resolved

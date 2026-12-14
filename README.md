@@ -1,212 +1,113 @@
-SwiftGodotKit provides a way of embedding Godot into an existing Swift
-application and driving Godot from Swift, without having to use an
-extension.   This is a companion to [SwiftGodot](https://github.com/migueldeicaza/SwiftGodot), which
-provides the API binding to the Godot API.  The structure mirrors the
-`react-native-godot` package that lives next to this directory – both rely
-on the new `libgodot` entry points that are part of the `godot/` checkout
-that ships with this workspace.
+# SwiftGodotKit for iOS
 
-# New SwiftGodotKit
+This Casa Games fork embeds a Godot 4.8 game in a SwiftUI app. The app owns
+startup and the display lifecycle. The Kit runs the embedded engine on the
+main actor, forwards touch and window events, and lets Swift exchange messages
+with a running scene. It uses [Miguel de Icaza's SwiftGodotKit](https://github.com/migueldeicaza/SwiftGodotKit)
+at [b361ea0](https://github.com/migueldeicaza/SwiftGodotKit/commit/b361ea0bc752dfe3dc596c8c6d906750631aba4f)
+as its starting point. The [upstream MIT license](LICENSE) applies.
 
-This branch contains the new embeddable system that is better suited
-to be embedded into an existing iOS and Mac app, and allows either a
-full game to be displayed, or individual parts in an app.  This is
-based on the Godot 4.7 `libgodot` patches that turn Godot into an
-embeddable library.
+## Start here
 
-If you are looking for the old version that only ran on macOS, check
-out the `legacy` branch.
+Use an Apple silicon Mac with Xcode 27.2, Swift 6.4.2, Python 3 and an iOS
+Simulator runtime. This branch builds arm64 iOS and iOS Simulator. The package
+declares iOS 17 as its minimum, with verification on iOS 27.2. The upstream
+desktop files, TrivialSample and 4.7 payload scripts remain for comparison.
+The iOS checkout uses [AppleHost](Examples/AppleHost) and the workflow below.
 
-## Sample Code
+Keep the checkouts side by side. For a binary bindings build, only GodotApple
+and SwiftGodotKit are needed.
 
-### macOS Sample Code
+```text
+GodotApple/        builds the embedded engine and its receipt
+SwiftGodot/        supplies the Swift bindings in source mode
+SwiftGodotKit/     hosts the engine in SwiftUI
+```
 
-This module contains a `TrivialSample` example code that shows both
-how to embed a Godot-packaged game (PCK files), as well as how to embed
-Godot UI elements are created programmatically.  This sample runs on macOS.
-
-### iOS Sample Code
-
-[`Samples/AxolotlDemo`](Samples/AxolotlDemo/README.md) is a SwiftUI container for
-macOS and iOS. It shows both directions of communication: a SwiftUI button
-calls Godot's `new_game()` method, and a Godot `score_changed` signal updates a
-SwiftUI score label. The sample includes a `main.pck` game pack and supports
-iOS devices and the iOS simulator. See the sample README for build and run
-instructions.
-
-## Using this
-
-Just reference this module from your Package.swift file or from Xcode.
-
-Use Swift 6.3 or later. The package uses Swift 5 language mode.
-SwiftPM supports Apple's prebuilt SwiftSyntax libraries. However, the pinned
-SwiftGodot revision also uses SwiftSyntax in its code generators. Builds with
-Swift 6.4 still compile SwiftSyntax from source. The tools version change
-alone does not remove this build step.
-
-To build the macOS sample:
+From the root of SwiftGodotKit, build the runtime first. Stage it before
+opening this package in Xcode. Re-stage after a runtime update.
 
 ```sh
-swift build --product TrivialSample
+make -C ../GodotApple build
+make -C ../GodotApple verify
+./scripts/stage-runtime.sh
+python3 -EBs -m unittest discover -s Tests/Staging -v
+./scripts/check-ios.sh
 ```
 
-### Faster builds with the `binary` branch
+Staging checks the 4.8 stable revision and every file digest against
+`libgodot.json` alongside the framework. This verifies consistency with the
+local build receipt. Both files should come from a trusted build. A failed
+check leaves the existing framework intact. The framework is ignored by Git.
+Keep the engine's notices with any redistributed build.
 
-SwiftGodot and SwiftSyntax can take a long time to compile. The `binary`
-branch uses [SwiftGodotBinary](https://github.com/migueldeicaza/SwiftGodotBinary)
-instead. That package contains prebuilt SwiftGodot XCFrameworks for macOS and
-iOS, so SwiftPM does not compile SwiftGodot or SwiftSyntax. The API is the same
-as on `main`.
+## Choose one Swift bindings provider
 
-To use it, reference the `binary` branch:
+| Selection | Swift package | Use |
+| --- | --- | --- |
+| Default | [SwiftGodotBinary 0.99.2](https://github.com/migueldeicaza/SwiftGodotBinary/tree/v0.99.2) | Compatibility baseline for the iOS host |
+| `SWIFTGODOT_FROM_SOURCE=1` | Local `../SwiftGodot` | Test the 4.8 source fork, its generator and its Swift 6 migration |
 
-```swift
-.package(url: "https://github.com/migueldeicaza/SwiftGodotKit", branch: "binary")
+```sh
+SWIFTGODOT_FROM_SOURCE=1 ./scripts/check-ios.sh
 ```
 
-If your code also imports `SwiftGodot`, get it from SwiftGodotBinary. Do not
-add the SwiftGodot source package, because then your app gets two different
-copies of SwiftGodot:
+Each run creates a disposable simulator for the package tests, removes it,
+and builds an unsigned iPhone Release product. Set `DEVICE_TYPE` to a compatible
+simulator device type identifier if iPhone 17e is unavailable. Review the
+Xcode build logs in `build/check-binary` or `build/check-source`. The script
+skips App Intents metadata extraction for this package, which has no intents.
 
-```swift
-.product(name: "SwiftGodot", package: "SwiftGodotBinary")
-```
+Use the same provider for your app and the Kit. Mixing two copies of the Swift
+bindings can register conflicting types in one engine. The Kit itself always
+compiles in Swift 6 mode. Binary mode uses an existing prebuilt dependency and
+cannot verify the language mode of the SwiftGodot sources. Check a new binding
+against the selected engine API before introducing a new call. The staging
+check covers the engine files, while [AppleHost](Examples/AppleHost) exercises
+a real scene and input handling. A physical device is required to validate Metal.
 
-If you change an existing project from `main` to `binary`, do a clean build
-first. In Xcode, select Product ▸ Clean Build Folder, or delete the project
-folder in DerivedData. With SwiftPM, run `swift package clean`. If you do not,
-the linker can use the old source-built `SwiftGodot.framework`, and the app
-stops at launch with this error:
+## Embed the engine
 
-```
-dyld: Symbol not found: _$s17SwiftGodotRuntime7WrappedCMn
-```
-
-## Sample
-
-A simple SwiftUI API is provided.
-
-In the example below, in an existing iOS project type using SwiftUI,
-add a Godot PCK file to your project, and then call it like this:
+Add SwiftGodotKit as a local package dependency, link its library, and include
+a Godot 4.8 pack named `main.pck` in your app's resources.
 
 ```swift
 import SwiftUI
-import SwiftGodot
 import SwiftGodotKit
 
-struct ContentView: View {
-    @State var app = GodotApp(packFile: "game.pck")
+@MainActor
+struct GameScreen: View {
+    @State private var game = GodotApp(packFile: "main.pck")
 
     var body: some View {
-        VStack {
-            Text("Game is below:")
-            GodotAppView()
-                .padding()
-        }
-	.environment(\.godotApp, app)
+        GodotAppView(onReady: { handle in
+            guard handle.isReady() else { return }
+            // Connect to the scene here.
+        })
+        .environment(\.godotApp, game)
     }
 }
 ```
 
-There can only be one GodotApp in your application, but you can reference different scenes from it.
+Keep a single engine and preserve its primary view while it is running.
+iPhone uses Metal with Mobile rendering. The Apple silicon simulator uses
+OpenGL ES with Compatibility rendering. SwiftUI supplies display scale and
+the attached window supplies bounds. Programmatic secondary windows, engine
+restart in the same process and deployment to other Apple platforms need
+separate integration testing.
 
-# Discussions
+## Swift 6 migration notes
 
-You can join our [Discussions on GitHub](https://github.com/migueldeicaza/SwiftGodot/discussions) or the #swiftgodotkit
-channel on the [Swift on Godot Slack server](https://join.slack.com/t/swiftongodot/shared_invite/zt-2aqygohvb-stSRGEAN~c3awuMwtaqCAA).
-
-
-## Godot 4.7 payloads
-
-This branch uses the
-[`v4.7.3-rc-swiftgodotkit.1`](https://github.com/migueldeicaza/godot/releases/tag/v4.7.3-rc-swiftgodotkit.1)
-macOS and iOS payloads. `Package.swift` pins the matching SwiftGodot commit.
-SwiftPM downloads the binaries when it builds the package.
-
-SwiftGodotKit pins a SwiftGodot `main` commit with the Godot 4.7 API. Kit calls
-its custom surface and display methods through cached GDExtension method
-binds, so those methods do not need generated SwiftGodot classes.
-
-### Rebuild the payloads locally
-
-Keep these three checkouts next to each other:
-
-- `godot`: branch `swiftgodotkit-4.7`, based on `upstream/4.7`.
-- `SwiftGodot`: the pinned `main` commit in `Package.swift`.
-- `SwiftGodotKit`: branch `swiftgodotkit-4.7`.
-
-To reproduce the payloads, build the engine archives and XCFrameworks:
-
-```sh
-cd SwiftGodotKit/scripts
-make release-payloads
-```
-
-This builds macOS arm64 and x86_64 dylibs, and iOS device and simulator
-archives. It creates `build/mac/libgodot.xcframework` and
-`build/ios/libgodot.xcframework`, with zip files and checksums next to them.
-The process can take several minutes. If the five engine slices already exist
-for the current 4.7 commit, run `make package` to package them again.
-To test a new local engine build, change the two binary targets in
-`Package.swift` from `url` and `checksum` to these local XCFramework paths.
-
-You need Xcode command-line tools and `scons` in `PATH`. The default paths use
-the adjacent checkouts. You can set `SWIFTGODOT`, `GODOT`, and `OUTPUT` when you
-run `make`.
-
-To build the SwiftUI sample, run:
-
-```sh
-cd SwiftGodotKit/Samples/AxolotlDemo
-make
-make build-macos
-make build-ios-simulator
-```
-
-The sample pack script uses `/Applications/Godot-47.app`. Set `GODOT_APP` if
-you keep the Godot 4.7 editor at a different path.
-
-For the next payload release, push the matching Godot commit.
-Then run `make publish-release VERSION=<new tag>` from `scripts/`. This uploads
-the two zip files to a Godot release and updates the binary URLs and checksums
-in `Package.swift`. Set `RELEASE_PRERELEASE=1` for a prerelease. Update the
-SwiftGodot revision if its bindings changed. Use a new tag for each payload
-because SwiftPM caches the URL.
-
-### Use the 4.7 branch
-
-Add the current 4.7 branch through SwiftPM or Xcode:
-
-```swift
-.package(url: "https://github.com/migueldeicaza/SwiftGodotKit", branch: "swiftgodotkit-4.7")
-```
-
-and depend on the product:
-
-```swift
-.product(name: "SwiftGodotKit", package: "SwiftGodotKit")
-```
-
-SwiftPM downloads `libgodot-macos.xcframework.zip` or
-`libgodot-ios.xcframework.zip` automatically for the target platform.
-
-Note for Godot 4.7 on macOS: template `libgodot` builds usually expose only
-`macos`/`headless` display drivers. `TrivialSample` therefore defaults to
-`macos` on macOS. If you want true embedded rendering (`--display-driver embedded`)
-you need a `libgodot` build that registers the embedded display driver.
-
-### Legacy notes
-
-For older setups, you may still find notes referring to `libgodot_44_stable`.
-Compile libgodot, this sample shows how I do this myself, but
-you can pass the flags that make sense for your scenarios:
-
-
-```
-cd libgodot
-scons target=template_debug dev_build=yes library_type=shared_library debug_symbols=yes 
-```
-
-The above will produce the binary that you want, then create an
-xcframework out of it, using the script in this directory or in the
-SwiftGodot scripts folder.
+- `GodotApp`, `GodotAppViewHandle`, callbacks and native surface handling
+  run on `MainActor`. This matches this host's UIKit frame driver. Other
+  hosts can run Godot on a different thread.
+- Replace `runOnGodotThread(async:…)` with `runOnGodotThread { … }`. Calls
+  on the main actor execute synchronously when the engine has started.
+  Use `await` from other actors and carry only transferable values across.
+- Register event handlers before launch to receive structured startup
+  failures. Runtime events are `Sendable`. Raw scene nodes and messages
+  stay on the engine actor. Treat source paths in diagnostics as private.
+- Only `GodotApp` mutates its instance. The embedded C entry points are
+  resolved at startup. Cached method handles expire at shutdown. The
+  extension callbacks and UIKit lifecycle handlers check main-actor isolation
+  at their synchronous boundaries.
