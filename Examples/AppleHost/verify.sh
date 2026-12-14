@@ -2,7 +2,7 @@
 # Verify a single binding provider with separate build products for each mode.
 set -euo pipefail
 cd "$(dirname "$0")"
-mode=${1:-binary}
+mode=${1:-source}
 case "$mode" in
     binary) export SWIFTGODOT_FROM_SOURCE=0 ;;
     source) export SWIFTGODOT_FROM_SOURCE=1 ;;
@@ -30,7 +30,7 @@ build() {
         tail -20 "$log" >&2
         exit 1
     fi
-    if grep -iE '(^|[[:space:]])warning:' "$log" >&2; then exit 1; fi
+    if grep -iE '(^|[[:space:]])warning:|LLVM Profile Error:' "$log" >&2; then exit 1; fi
     tail -4 "$log"
 }
 echo "Building the unsigned iPhone application"

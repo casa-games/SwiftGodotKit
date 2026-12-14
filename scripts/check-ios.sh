@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-case "${SWIFTGODOT_FROM_SOURCE:-0}" in
+case "${SWIFTGODOT_FROM_SOURCE:-1}" in
     0) mode=binary ;;
     1) mode=source ;;
     *) echo "SWIFTGODOT_FROM_SOURCE must be 0 or 1" >&2; exit 2 ;;

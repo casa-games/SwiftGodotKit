@@ -15,8 +15,9 @@ declares iOS 17 as its minimum, with verification on iOS 27.2. The upstream
 desktop files, TrivialSample and 4.7 payload scripts remain for comparison.
 The iOS checkout uses [AppleHost](Examples/AppleHost) and the workflow below.
 
-Keep the checkouts side by side. For a binary bindings build, only GodotApple
-and SwiftGodotKit are needed.
+Keep all three checkouts side by side for Swift 6 development. The precompiled
+baseline only requires GodotApple and SwiftGodotKit. Set
+`SWIFTGODOT_FROM_SOURCE=0` before resolving the package in that mode.
 
 ```text
 GodotApple/        builds the embedded engine and its receipt
@@ -45,11 +46,11 @@ Keep the engine's notices with any redistributed build.
 
 | Selection | Swift package | Use |
 | --- | --- | --- |
-| Default | [SwiftGodotBinary 0.99.2](https://github.com/migueldeicaza/SwiftGodotBinary/tree/v0.99.2) | Compatibility baseline for the iOS host |
-| `SWIFTGODOT_FROM_SOURCE=1` | Local `../SwiftGodot` | Test the 4.8 source fork, its generator and its Swift 6 migration |
+| `SWIFTGODOT_FROM_SOURCE=0` | [SwiftGodotBinary 0.99.2](https://github.com/migueldeicaza/SwiftGodotBinary/tree/v0.99.2) | Compatibility baseline for the iOS host |
+| Default, or `SWIFTGODOT_FROM_SOURCE=1` | Local `../SwiftGodot` | Test the 4.8 source fork, its generator and its Swift 6 migration |
 
 ```sh
-SWIFTGODOT_FROM_SOURCE=1 ./scripts/check-ios.sh
+SWIFTGODOT_FROM_SOURCE=0 ./scripts/check-ios.sh
 ```
 
 Each run creates a disposable simulator for the package tests, removes it,

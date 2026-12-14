@@ -2,7 +2,9 @@
 import PackageDescription
 
 // Select a single bindings provider for the entire application graph.
-let fromSource = Context.environment["SWIFTGODOT_FROM_SOURCE"] == "1"
+// This local checkout defaults to the Swift 6 bindings, including in Xcode
+// opened from Finder. Opt into the precompiled baseline explicitly.
+let fromSource = Context.environment["SWIFTGODOT_FROM_SOURCE"] != "0"
 
 let package = Package(
     name: "SwiftGodotKit",
