@@ -15,14 +15,14 @@ public struct GodotAppView: UIViewRepresentable {
     var view = UIGodotAppView(frame: CGRect.zero)
     let source: String?
     let scene: String?
-    let onReady: ((GodotAppViewHandle) -> Void)?
-    let onMessage: ((VariantDictionary) -> Void)?
+    let onReady: (@MainActor (GodotAppViewHandle) -> Void)?
+    let onMessage: (@MainActor (VariantDictionary) -> Void)?
     
     public init(
         source: String? = nil,
         scene: String? = nil,
-        onReady: ((GodotAppViewHandle) -> Void)? = nil,
-        onMessage: ((VariantDictionary) -> Void)? = nil
+        onReady: (@MainActor (GodotAppViewHandle) -> Void)? = nil,
+        onMessage: (@MainActor (VariantDictionary) -> Void)? = nil
     ) {
         self.source = source
         self.scene = scene
@@ -76,8 +76,8 @@ public class UIGodotAppView: UIView {
     public var app: GodotApp?
     public var source: String?
     public var scene: String?
-    public var onReady: ((GodotAppViewHandle) -> Void)?
-    public var onMessage: ((VariantDictionary) -> Void)?
+    public var onReady: (@MainActor (GodotAppViewHandle) -> Void)?
+    public var onMessage: (@MainActor (VariantDictionary) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -111,7 +111,7 @@ public class UIGodotAppView: UIView {
         self.renderingLayer = renderingLayer
     }
     
-    deinit {
+    isolated deinit {
         renderingLayer?.removeFromSuperlayer()
         unregisterCallbacks()
     }

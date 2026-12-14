@@ -80,7 +80,7 @@ public class UIGodotWindow: UIView {
         }
     }
     
-    deinit {
+    isolated deinit {
         windowLayer?.removeFromSuperlayer()
     }
     

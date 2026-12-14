@@ -10,8 +10,8 @@ import libgodot
 import QuartzCore
 import os
 
-public var initHookCb: ((ExtensionInitializationLevel) -> ())?
-public var deinitHookCb: ((ExtensionInitializationLevel) -> ())?
+@MainActor public var initHookCb: ((ExtensionInitializationLevel) -> ())?
+@MainActor public var deinitHookCb: ((ExtensionInitializationLevel) -> ())?
 
 let logger = Logger(subsystem: "io.github.migueldeicaza.swiftgodotkit", category: "general")
 
@@ -37,6 +37,7 @@ func withUnsafePtr (strings: [String], callback: (UnsafeMutablePointer<UnsafeMut
     cStringArray.deallocate()
 }
 
+@MainActor
 extension GodotInstance {
     public static func create(args: [String]) -> GodotInstance? {
         var instance: UnsafeMutableRawPointer? = nil
@@ -47,15 +48,22 @@ extension GodotInstance {
                     return 0
                 }
 
+                guard MainActor.assumeIsolated({
+                    SurfaceCalls.active = SurfaceCalls(load: godotGetProcAddr)
+                    return SurfaceCalls.active != nil
+                }) else { return 0 }
                 initializeSwiftModule(
                     unsafeBitCast(godotGetProcAddr, to: OpaquePointer.self),
                     unsafeBitCast(libraryPtr, to: OpaquePointer.self),
                     extensionInit,
                     initHook: { level in
-                        initHookCb?(level)
+                        MainActor.assumeIsolated {
+                            initHookCb?(level)
+                            if level == .scene { register(type: SwiftGodotHostBridge.self) }
+                        }
                     },
                     deInitHook: { level in
-                        deinitHookCb?(level)
+                        MainActor.assumeIsolated { deinitHookCb?(level) }
                     },
                     minimumInitializationLevel: .core
                 )
@@ -65,10 +73,12 @@ extension GodotInstance {
         if let instance {
             return getOrInitSwiftObject(nativeHandle: instance, ownership: .borrowed)
         }
+        SurfaceCalls.active = nil
         return nil
     }
     
     public static func destroy(instance: GodotInstance) {
+        defer { SurfaceCalls.active = nil }
         libgodot.libgodot_destroy_godot_instance(UnsafeMutableRawPointer(mutating: instance.handle))
     }
 }

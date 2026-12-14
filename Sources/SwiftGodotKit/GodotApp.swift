@@ -14,6 +14,7 @@ import Dispatch
 import UIKit
 #endif
 
+@MainActor
 public final class GodotAppViewHandle {
     private weak var app: GodotApp?
     fileprivate var viewId: Int64?
@@ -56,12 +57,13 @@ public final class GodotAppViewHandle {
 private struct ViewCallback {
     let handle: GodotAppViewHandle
     let viewId: Int64
-    let onReady: ((GodotAppViewHandle) -> Void)?
-    let onMessage: ((VariantDictionary) -> Void)?
+    let onReady: (@MainActor (GodotAppViewHandle) -> Void)?
+    let onMessage: (@MainActor (VariantDictionary) -> Void)?
     var didSendReady = false
 }
 
 /// You create a single Godot App per application, this contains your game PCK
+@MainActor
 @Observable
 public class GodotApp: ObservableObject {
     let path: String
@@ -89,7 +91,7 @@ public class GodotApp: ObservableObject {
     @ObservationIgnored public private(set) var isDrawing = true
     @ObservationIgnored private var hostBridge: SwiftGodotHostBridge?
     @ObservationIgnored private var callbacks: [UUID: ViewCallback] = [:]
-    @ObservationIgnored private var runtimeEventHandlers: [UUID: (GodotAppEvent) -> Void] = [:]
+    @ObservationIgnored private var runtimeEventHandlers: [UUID: @MainActor (GodotAppEvent) -> Void] = [:]
     @ObservationIgnored private var launchSourceOverride: String?
     @ObservationIgnored private var launchSceneOverride: String?
     @ObservationIgnored private var nextViewId: Int64 = 1
@@ -154,7 +156,7 @@ public class GodotApp: ObservableObject {
         #endif
     }
 
-    deinit {
+    isolated deinit {
         #if os(iOS)
         for observer in lifecycleObservers {
             NotificationCenter.default.removeObserver(observer)
@@ -232,8 +234,6 @@ public class GodotApp: ObservableObject {
         Logger.App.info("GodotApp.start path=\(self.path, privacy: .public)")
         Logger.App.info("GodotApp.start args=\(args.joined(separator: " "), privacy: .public)")
 
-        ensureHostBridgeTypeRegistration()
-        
         instance = GodotInstance.create(args: args)
         guard let instance else {
             Logger.App.error("GodotApp.start failed to create GodotInstance")
@@ -298,7 +298,9 @@ public class GodotApp: ObservableObject {
         isDrawing = false
     }
 
-    public func runOnGodotThread(async: Bool = true, _ block: @escaping () -> Void) {
+    /// iOS hosts start and advance the engine on the main actor.
+    /// From a background task, await this call to hop onto that actor.
+    public func runOnGodotThread(_ block: @MainActor () -> Void) {
         guard let instance else {
             Logger.App.error("runOnGodotThread called before Godot instance was created")
             emitRuntimeEvent(
@@ -313,21 +315,7 @@ public class GodotApp: ObservableObject {
         }
         guard instance.isStarted() else { return }
 
-        let invoke = { [weak self] in
-            guard let self, let instance = self.instance, instance.isStarted() else { return }
-            block()
-        }
-
-        if Thread.isMainThread {
-            invoke()
-            return
-        }
-
-        if async {
-            DispatchQueue.main.async(execute: invoke)
-        } else {
-            DispatchQueue.main.sync(execute: invoke)
-        }
+        block()
     }
 
     #if os(iOS)
@@ -338,7 +326,7 @@ public class GodotApp: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.applicationDidBecomeActive()
+            MainActor.assumeIsolated { self?.applicationDidBecomeActive() }
         }
 
         let willResignActive = center.addObserver(
@@ -346,7 +334,7 @@ public class GodotApp: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.applicationDidResignActive()
+            MainActor.assumeIsolated { self?.applicationDidResignActive() }
         }
 
         let didEnterBackground = center.addObserver(
@@ -354,7 +342,7 @@ public class GodotApp: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.applicationDidEnterBackground()
+            MainActor.assumeIsolated { self?.applicationDidEnterBackground() }
         }
 
         let willEnterForeground = center.addObserver(
@@ -362,7 +350,7 @@ public class GodotApp: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.applicationWillEnterForeground()
+            MainActor.assumeIsolated { self?.applicationWillEnterForeground() }
         }
 
         lifecycleObservers = [didBecomeActive, willResignActive, didEnterBackground, willEnterForeground]
@@ -442,8 +430,8 @@ public class GodotApp: ObservableObject {
     @discardableResult
     func registerViewCallbacks(
         handle: GodotAppViewHandle,
-        onReady: ((GodotAppViewHandle) -> Void)?,
-        onMessage: ((VariantDictionary) -> Void)?
+        onReady: (@MainActor (GodotAppViewHandle) -> Void)?,
+        onMessage: (@MainActor (VariantDictionary) -> Void)?
     ) -> UUID {
         let viewId = nextViewId
         nextViewId += 1
@@ -461,43 +449,21 @@ public class GodotApp: ObservableObject {
     }
 
     @discardableResult
-    public func registerEventHandler(_ handler: @escaping (GodotAppEvent) -> Void) -> UUID {
+    public func registerEventHandler(_ handler: @escaping @MainActor (GodotAppEvent) -> Void) -> UUID {
         let id = UUID()
-        if Thread.isMainThread {
-            runtimeEventHandlers[id] = handler
-        } else {
-            DispatchQueue.main.sync {
-                runtimeEventHandlers[id] = handler
-            }
-        }
+        runtimeEventHandlers[id] = handler
         return id
     }
 
     public func unregisterEventHandler(_ id: UUID?) {
         guard let id else { return }
-        if Thread.isMainThread {
-            runtimeEventHandlers[id] = nil
-        } else {
-            DispatchQueue.main.sync {
-                runtimeEventHandlers[id] = nil
-            }
-        }
+        runtimeEventHandlers[id] = nil
     }
 
     func emitRuntimeEvent(_ event: GodotAppEvent) {
-        let dispatch = { [weak self] in
-            guard let self else { return }
-            let handlers = Array(self.runtimeEventHandlers.values)
-            guard !handlers.isEmpty else { return }
-            for handler in handlers {
-                handler(event)
-            }
-        }
-
-        if Thread.isMainThread {
-            dispatch()
-        } else {
-            DispatchQueue.main.async(execute: dispatch)
+        // A handler can unregister itself while receiving this event.
+        for handler in Array(runtimeEventHandlers.values) {
+            handler(event)
         }
     }
 
@@ -555,7 +521,7 @@ public class GodotApp: ObservableObject {
 
     private func broadcastMessage(_ message: VariantDictionary) {
         let targetViewId = BridgeRouting.routedViewId(from: message)
-        let messageCallbacks = callbacks.values.compactMap { callback -> ((VariantDictionary) -> Void)? in
+        let messageCallbacks = callbacks.values.compactMap { callback -> (@MainActor (VariantDictionary) -> Void)? in
             guard targetViewId == nil || callback.viewId == targetViewId else {
                 return nil
             }

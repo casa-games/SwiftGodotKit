@@ -1,7 +1,8 @@
 import Foundation
 import SwiftGodot
-@_implementationOnly import GDExtension
+internal import GDExtension
 
+@MainActor
 final class SwiftGodotHostBridge: Node {
     static let nodeName = "__swiftgodotkit_bridge__"
 
@@ -23,7 +24,7 @@ final class SwiftGodotHostBridge: Node {
 
     override public class var classInitializer: Void {
         let _ = super.classInitializer
-        return initializeClass
+        return MainActor.assumeIsolated { initializeClass }
     }
 
     private static let initializeClass: Void = {
@@ -42,7 +43,7 @@ final class SwiftGodotHostBridge: Node {
             flags: .default,
             returnValue: nil,
             arguments: [messageArgument],
-            function: SwiftGodotHostBridge.emitMessageToHostFromGodot
+            function: { bridge in { args in bridge.emitMessageToHostFromGodot(args: args) } }
         )
     }()
 
@@ -55,23 +56,5 @@ final class SwiftGodotHostBridge: Node {
         }
         emitMessageToHost(message: message)
         return nil
-    }
-}
-
-private let hostBridgeRegistrationLock = NSLock()
-private var didInstallHostBridgeHook = false
-
-func ensureHostBridgeTypeRegistration() {
-    hostBridgeRegistrationLock.lock()
-    defer { hostBridgeRegistrationLock.unlock() }
-    guard !didInstallHostBridgeHook else { return }
-    didInstallHostBridgeHook = true
-
-    let previous = initHookCb
-    initHookCb = { level in
-        previous?(level)
-        if level == .scene {
-            register(type: SwiftGodotHostBridge.self)
-        }
     }
 }

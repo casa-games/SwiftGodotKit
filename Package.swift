@@ -21,7 +21,6 @@ let package = Package(
                 "libgodot", "apple_plugin_stubs", "ios_libgodot"
             ],
             swiftSettings: [
-                .enableExperimentalFeature("CheckImplementationOnly"),
                 .treatAllWarnings(as: .error)
             ]
         ),
@@ -33,5 +32,5 @@ let package = Package(
         .systemLibrary(name: "libgodot"),
         .binaryTarget(name: "ios_libgodot", path: "libgodot.xcframework")
     ],
-    swiftLanguageModes: [.v5]
+    swiftLanguageModes: [.v6]
 )
