@@ -12,63 +12,52 @@ changing the engine, the bindings or the host.
 
 ## Start here
 
-Use an Apple silicon Mac with Xcode 27.2, Swift 6.4.2, Python 3 and an iOS
-Simulator runtime. This branch builds arm64 iOS and iOS Simulator. The package
-declares iOS 17 as its minimum, with verification on iOS 27.2. The upstream
-desktop files, TrivialSample and 4.7 payload scripts remain for comparison.
-The iOS checkout uses [AppleHost](Examples/AppleHost) and the workflow below.
-
-Keep all three checkouts side by side for Swift 6 development. The precompiled
-baseline only requires GodotApple and SwiftGodotKit. Set
-`SWIFTGODOT_FROM_SOURCE=0` before resolving the package in that mode.
+Use an Apple silicon Mac running macOS 27.2.1, Xcode 27.2 with Apple Swift
+6.4.2, the iOS 27.2 Simulator runtime and XcodeGen 2.49.1. Both arm64
+slices require iOS 27.2. See the [tool and dependency policy](COMPATIBILITY.md)
+for Python, uv and the editor. Keep these three checkouts side by side.
 
 ```text
-GodotApple/        builds the embedded engine and its receipt
-SwiftGodot/        supplies the Swift bindings in source mode
-SwiftGodotKit/     hosts the engine in SwiftUI
+GodotApple/        builds the native iOS engine and records how it was built
+SwiftGodot/        generates Swift 6 bindings from the matching Godot API
+SwiftGodotKit/     embeds the engine and connects it to SwiftUI
 ```
 
-From the root of SwiftGodotKit, build the runtime first. Stage it before
-opening this package in Xcode. Re-stage after a runtime update.
+From this directory, select the official Godot 4.8 stable editor. Build and
+stage the engine before opening the package in Xcode.
 
 ```sh
+export GODOT_BIN=/Applications/Godot.app/Contents/MacOS/Godot
 make -C ../GodotApple build
-make -C ../GodotApple verify
-./scripts/stage-runtime.sh
-python3 -EBs -m unittest discover -s Tests/Staging -v
-./scripts/check-ios.sh
+make stage
+make doctor
+make verify-host
 ```
 
-Staging checks the 4.8 stable revision and every file digest against
-`libgodot.json` alongside the framework. This verifies consistency with the
-local build receipt. Both files should come from a trusted build. A failed
-check leaves the existing framework intact. The framework is ignored by Git.
-Keep the engine's notices with any redistributed build.
+Stage again after rebuilding the engine. The staging check compares the
+receipt, headers, toolchain and each file digest before replacing the local
+framework. Both the receipt and the framework must come from a trusted build.
+Git ignores the staged files. Retain the engine notices with any redistribution.
 
-## Choose one Swift bindings provider
+## Verify the integration
 
-| Selection | Swift package | Use |
-| --- | --- | --- |
-| `SWIFTGODOT_FROM_SOURCE=0` | [SwiftGodotBinary 0.99.2](https://github.com/migueldeicaza/SwiftGodotBinary/tree/v0.99.2) | Compatibility baseline for the iOS host |
-| Default, or `SWIFTGODOT_FROM_SOURCE=1` | Local `../SwiftGodot` | Test the 4.8 source fork, its generator and its Swift 6 migration |
+Use `make test` for offline checks of staging, dependency verification and
+release comparison. `make verify-host` also runs the package tests and
+[Signal](Examples/AppleHost) on disposable simulators, compiles both for
+unsigned iPhone Release and builds [Axolotl](Samples/AxolotlDemo) for the
+simulator. Only use `SIMULATOR_ID` to supply an existing test simulator you
+want to reuse. Each application must resolve the same local SwiftGodot and
+SwiftGodotKit and the same reviewed remote revisions.
 
-```sh
-SWIFTGODOT_FROM_SOURCE=0 ./scripts/check-ios.sh
-```
+Run `make verify` to include the engine, ABI, bindings and DocC checks.
+`make verify-clean` uses fresh SwiftGodot test and Xcode product directories.
+It retains the staged engine and existing download and documentation caches.
+Set `JOBS` to limit parallel builds. Logs go under `scripts/build-root`'s
+printed path, outside Xcode's watched package directories. Use an absolute
+`KIT_BUILD_ROOT` to override it. Run the iOS checks sequentially.
 
-Each run creates a disposable simulator for the package tests, removes it,
-and builds an unsigned iPhone Release product. Set `DEVICE_TYPE` to a compatible
-simulator device type identifier if iPhone 17e is unavailable. Review the
-Xcode build logs in `build/check-binary` or `build/check-source`. The script
-skips App Intents metadata extraction for this package, which has no intents.
-
-Use the same provider for your app and the Kit. Mixing two copies of the Swift
-bindings can register conflicting types in one engine. The Kit itself always
-compiles in Swift 6 mode. Binary mode uses an existing prebuilt dependency and
-cannot verify the language mode of the SwiftGodot sources. Check a new binding
-against the selected engine API before introducing a new call. The staging
-check covers the engine files, while [AppleHost](Examples/AppleHost) exercises
-a real scene and input handling. A physical device is required to validate Metal.
+Use `make inventory`, `make outdated`, `make update` and `make report`
+for [dependency reviews](COMPATIBILITY.md#refresh-the-stack).
 
 ## Embed the engine
 

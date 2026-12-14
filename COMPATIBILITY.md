@@ -1,15 +1,15 @@
 # Godot 4.8 on iOS
 
-This development baseline covers a single embedded engine in an arm64 iPhone
-app. Use these sibling revisions to reproduce the integration on Apple silicon.
-The host and demo use Swift 6 language mode in both configurations.
+This branch supports one embedded engine in an arm64 iPhone app on iOS 27.2.
+It uses the official 4.8 stable editor and engine revision
+`6b1d9928daae3867beddb1110a99468b4b09cf34`. The two Swift packages compile
+in Swift 6 language mode. The only binary dependency is the native engine.
 
-| Component | Tested revision | Responsibility |
+| Owner | Reviewed inputs | How to check them |
 | --- | --- | --- |
-| Godot Engine | `6b1d9928daae3867beddb1110a99468b4b09cf34` | Official 4.8 stable source and matching editor for pack export |
-| GodotApple | `a6529546c716fec3deb5d93d225e281bd79a7c69` | Apply the embedding patch and build the two iOS libraries |
-| SwiftGodot | `e05280fc1a0404e6f85d468710f92c0a61d8df59` | Generate Swift 6 bindings for the 4.8 API |
-| SwiftGodotKit | `a21c2723b6555250c8d68b453f8e19f749b3822c` | Host the engine and run the Signal example |
+| GodotApple | macOS 27.2.1, Xcode 27.2, Apple Swift 6.4.2, macOS and iOS SDKs 27.2, Python 3.15.3, uv 0.13.15 and SCons 4.11.1 | `make doctor` in GodotApple validates the local toolchain. `make verify-artifact` checks each member of both static archives. |
+| SwiftGodot | SwiftSyntax 604.0.0 and ArgumentParser 1.8.2. DocC also resolves DocC Plugin 1.5.0 and SymbolKit 1.0.0. | Check `Package.resolved` and `Dependencies/DocC.resolved` independently. Run `make verify` and `make build-docs` there. |
+| SwiftGodotKit | XcodeGen 2.49.1, iOS 27.2, a sibling SwiftGodot checkout and the staged engine | Run `make doctor` and `make verify-host` here. The samples compare their package graphs, checkout revisions, compiled binding objects and engine archive with the reviewed inputs. |
 
 The Swift forks retain the original histories of
 [SwiftGodot](https://github.com/migueldeicaza/SwiftGodot/commit/3a4b608044504c86edf1e9d54441cbcd0f883d49)
@@ -18,44 +18,50 @@ The bindings adapt selected ideas from
 [Cafecito Games](https://github.com/cafecito-games/SwiftGodot/commit/c12e61bd58b7f15bd462ad7966ddd7a3e85de788).
 GodotApple keeps a small patch and builds from a checksum-pinned engine archive.
 
-## Verification
+## Refresh the stack
 
-Xcode 27.2 (27B52), Swift 6.4.2, XcodeGen 2.49.1, the iOS 27.2 SDK and an
-arm64 iPhone 18 Pro simulator were used for this run. The [Signal example](Examples/AppleHost/README.md)
-uses the local source packages. SwiftGodotBinary 0.99.2 remains a comparison
-provider for the host tests. It does not include this fork's binding fixes.
+Run from the root of SwiftGodotKit. The commands share the same release
+inventory. Supply `GAME_ROOT=/absolute/path/to/consumer` for a local consumer
+that declares tool versions in `tools/toolchain.py` and `tools/requirements.txt`.
+The consumer stays outside the public package graph.
 
-| Check | Result |
-| --- | --- |
-| GodotApple and staging | 13 packaging and 5 staging tests passed. Both engine archives and headers verified. |
-| Native boundary | 216 guarded return-width measurements in 36 processes. The deliberately unbalanced control showed the expected growth. |
-| SwiftGodot | 126 Swift tests and 560 engine tests passed. A verbose repeat reported no unclaimed names. |
-| Ownership | Debug and Release with and without `with_multi_process` passed 140 checks, including 888 extension reload cycles. |
-| Scheduling | 1,080 paired deliveries and 144 exact three-frame waits passed under idle, suspending and blocking worker conditions. |
-| Editor | Six launches verified retained selections through the Swift override. Both generator layouts accounted for 48 intentional pointer exclusions. |
-| SwiftGodotKit | 12 simulator tests passed with each provider, including recursive startup, stale handles, deferred stop and revoked listeners. |
-| Signal on the simulator | Both UI tests passed four times each. Both also passed with AddressSanitizer enabled for the app build. |
-| Signal for arm64 iPhone | The unsigned Release app linked without build warnings. The engine archive matched the device slice. |
+1. Run `make inventory` offline. Before each change, run `make outdated` to
+   compare the selected versions with stable releases. Include build tools,
+   documentation dependencies and pinned GitHub actions. Missing or older
+   upstream data blocks preparation. Retry a failed feed before updating.
+2. Run `make update` to repeat discovery, try new direct SwiftPM constraints
+   across major version boundaries in a temporary copy and resolve both
+   package graphs. Review its proposed manifest, locks and report. Active
+   files, installed software and system settings stay unchanged. `make report`
+   displays the last release check. The JSON also captures local Git revisions.
+3. Review changes in the owning repository. Update tool pins and hashes by
+   hand. Keep the editor, engine archive, headers and API export together.
+   A Swift.org toolchain release can precede Apple's compiler. An iOS patch can
+   precede an SDK. Check Xcode and the actual deployment targets independently.
+   Rebuild both native slices on any toolchain or engine change. Run `make stage`.
+4. Adopt the reviewed Swift manifest and locks in SwiftGodot. Resolve each
+   consumer against those exact package revisions and retain each resolver's
+   own origin hash. Regenerate both sample projects and any consuming app.
+   Commit the input changes in dependency order. Keep a record of the previous
+   revisions and engine digest to reproduce the last working combination.
+5. Run `make verify-clean` and repeat with warm caches. Verify the consuming
+   app independently with a fresh resource export, simulator journeys and an
+   unsigned Release link. Record the tested Git revisions in the consumer.
+   If a group fails, hold that group at the last passing versions while
+   independently verified changes proceed.
 
-Follow the [build instructions](README.md#start-here) and
-[example checks](Examples/AppleHost/README.md#verify-locally). See `SWIFT6.md`
-in the matching SwiftGodot checkout for the binding probes. Keep the optimized
-iPhone build in the checks. The Swift 6.4.2 optimizer rejected an optional
-actor identity comparison that compiled in Debug. The binding now unwraps
-the caller before comparing identities.
+## What the checks establish
 
-## Limits
+The package and Signal exercise the simulator's Compatibility renderer.
+`make probe-metal` compiles selected iPhone engine files with OpenGL disabled
+and runs an independent Metal buffer write on a disposable simulator. A
+successful readback tests the simulator's Metal API. Godot 4.8 still selects
+OpenGL ES there. Metal presentation, audio interruptions, real touch and
+backgrounding on iPhone need separate hardware testing.
 
-- The simulator uses OpenGL ES. The iPhone build targets Metal. Device
-  presentation, input, backgrounding and relaunch still need hardware.
-- The simulator run covers iOS 27.2. The package minimum is iOS 17. Frame
-  waits use a scoped task executor from iOS 18 onward. The earlier fallback
-  has a bounded wait and remains sensitive to worker availability.
-- An immediate listener requires an engine-thread emitter. Awaiting a signal
-  allows later-frame delivery. A transition to SwiftUI can add further delay.
-- Extension reloads use an existing engine. This host supports a single engine
-  lifetime. Destroying and recreating that engine in one process remains
-  unverified. The special shared-runtime shutdown fixture deliberately leaves
-  one cached default resource until process exit.
-- AddressSanitizer covered the simulator app build. The prebuilt C++ engine
-  archive was not instrumented. Review notices and checksums before distribution.
+Frame waits verify exact frame boundaries. Ordinary asynchronous signals can
+resume on a later frame, especially under worker load. Immediate callbacks
+require an engine-thread emitter. The host supports a single engine lifetime.
+Extension reloads reuse it. Destroying and recreating the engine in one
+process remains unverified. The shared-runtime shutdown fixture deliberately
+keeps a cached default resource until process exit.
