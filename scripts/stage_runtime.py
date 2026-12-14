@@ -1,4 +1,4 @@
-"""Stage a local, receipt-verified GodotApple runtime for SwiftPM."""
+"""Stage a receipt-verified engine. Keep the last good framework on failure."""
 import argparse
 import hashlib
 import json
@@ -7,22 +7,38 @@ import shutil
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-ENGINE = "6b1d9928daae3867beddb1110a99468b4b09cf34"
+NATIVE = ROOT.parent / "GodotApple"
+ENGINE = json.loads((NATIVE / "config/godot.json").read_text())["revision"]
 FRAMEWORK = "libgodot.xcframework"
+SLICES = ("ios-arm64", "ios-arm64-simulator")
 
 
 def digest(path):
-    state = hashlib.sha256()
     with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            state.update(chunk)
-    return state.hexdigest()
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def build_receipt(folder=NATIVE / "build"):
+    receipt = json.loads((folder / "libgodot.json").read_text())
+    inputs = receipt["inputs"]
+    if inputs["godot"]["revision"] != ENGINE:
+        raise ValueError("Unexpected Godot engine revision")
+    expected = json.loads((NATIVE / "config/apple.json").read_text())
+    if inputs.get("apple") != expected:
+        raise ValueError("Stale Apple platform or toolchain in the build receipt")
+    return receipt
+
+
+def declarations(header):
+    # The Swift shim uses an L prefix to avoid a second set of GDExtension types.
+    return {line.replace("LGDExtension", "GDExtension") for line in header.read_text().splitlines()
+            if line.startswith("LIBGODOT_API ")}
 
 
 def verify(source, receipt):
-    if receipt["inputs"]["godot"]["revision"] != ENGINE:
-        raise ValueError("Expected the GodotApple 4.8 stable engine revision")
-    for platform in ("ios-arm64", "ios-arm64-simulator"):
+    if source.is_symlink() or not source.is_dir():
+        raise ValueError("Expected a regular framework directory")
+    for platform in SLICES:
         if not (source / platform / "libgodotkit.a").stat().st_size:
             raise ValueError(f"Empty {platform} library")
     if not (source / "Info.plist").is_file():
@@ -35,12 +51,19 @@ def verify(source, receipt):
             files[path.relative_to(source).as_posix()] = digest(path)
     if files != receipt["files"]:
         raise ValueError("Runtime files differ from their GodotApple build receipt")
+    shim = declarations(ROOT / "Sources/libgodot/libgodot.h")
+    for platform in SLICES:
+        if not shim or not shim <= declarations(source / platform / "Headers/libgodot.h"):
+            raise ValueError(f"{platform} C interface differs from Kit declarations")
 
 
-def stage(source, target):
+def stage(source, target, *, check=False):
     if source.is_symlink() or target.is_symlink():
         raise ValueError("Expected regular framework directories")
-    receipt = json.loads((source.parent / "libgodot.json").read_text())
+    receipt = build_receipt(source.parent)
+    if check:
+        verify(target, receipt)
+        return
     with tempfile.TemporaryDirectory(dir=target.parent) as folder:
         candidate = Path(folder) / FRAMEWORK
         shutil.copytree(source, candidate, symlinks=True)
@@ -58,11 +81,11 @@ def stage(source, target):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("framework", type=Path, nargs="?",
-                        default=ROOT.parent / "GodotApple/build" / FRAMEWORK)
+    parser.add_argument("framework", type=Path, nargs="?", default=NATIVE / "build" / FRAMEWORK)
+    parser.add_argument("--check", action="store_true", help="Verify the installed copy without replacing it")
     args = parser.parse_args()
     try:
-        stage(args.framework, ROOT / FRAMEWORK)
-    except (ValueError, KeyError, OSError) as error:
+        stage(args.framework, ROOT / FRAMEWORK, check=args.check)
+    except (ValueError, KeyError, OSError, TypeError) as error:
         parser.error(f"{error}. Build and verify GodotApple before staging.")
-    print(f"Staged {FRAMEWORK} for Godot 4.8 ({ENGINE[:9]}).")
+    print(f"{'Verified' if args.check else 'Staged'} {FRAMEWORK} for {ENGINE[:9]}.")

@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from scripts.stage_runtime import ENGINE, FRAMEWORK, digest, stage
+from scripts.stage_runtime import NATIVE, ROOT, SLICES, ENGINE, FRAMEWORK, digest, stage
 
 
 class StageRuntimeTests(unittest.TestCase):
@@ -20,6 +20,11 @@ class StageRuntimeTests(unittest.TestCase):
             file = self.source / name
             file.parent.mkdir(exist_ok=True, parents=True)
             file.write_text(name)
+        for platform in SLICES:
+            header = self.source / platform / "Headers/libgodot.h"
+            header.parent.mkdir()
+            header.write_bytes((ROOT / "Sources/libgodot/libgodot.h").read_bytes())
+        self.apple = json.loads((NATIVE / "config/apple.json").read_text())
         self.write_receipt(ENGINE)
         self.target.mkdir()
         (self.target / "existing").write_text("preserve")
@@ -27,7 +32,7 @@ class StageRuntimeTests(unittest.TestCase):
     def write_receipt(self, revision):
         files = {str(path.relative_to(self.source)): digest(path)
                  for path in self.source.rglob("*") if path.is_file()}
-        self.receipt.write_text(json.dumps({"inputs": {"godot": {"revision": revision}}, "files": files}))
+        self.receipt.write_text(json.dumps({"inputs": {"godot": {"revision": revision}, "apple": self.apple}, "files": files}))
 
     def test_success(self):
         stage(self.source, self.target)
@@ -64,3 +69,24 @@ class StageRuntimeTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "interrupted replacement"):
                 stage(self.source, self.target)
         self.assertEqual((self.target / "existing").read_text(), "preserve")
+
+    def test_old_deployment(self):
+        self.apple["ios"] = "15.0"
+        self.write_receipt(ENGINE)
+        with self.assertRaisesRegex(ValueError, "Stale Apple"):
+            stage(self.source, self.target)
+        self.assertTrue((self.target / "existing").exists())
+
+    def test_api_drift_even_with_matching_receipt(self):
+        (self.source / SLICES[0] / "Headers/libgodot.h").write_text("void other(void);")
+        self.write_receipt(ENGINE)
+        with self.assertRaisesRegex(ValueError, "C interface"):
+            stage(self.source, self.target)
+
+    def test_check_is_read_only(self):
+        stage(self.source, self.target)
+        stage(self.source, self.target, check=True)
+        (self.target / "Info.plist").write_text("drift")
+        with self.assertRaisesRegex(ValueError, "differ"):
+            stage(self.source, self.target, check=True)
+        self.assertEqual((self.target / "Info.plist").read_text(), "drift")
