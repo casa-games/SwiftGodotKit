@@ -3,10 +3,10 @@ export PATH := /opt/homebrew/bin:$(CURDIR)/../SwiftGodot/.build/tools:$(PATH)
 export GODOT_BIN ?= $(or $(wildcard $(CURDIR)/../SwiftGodot/.build/tools/godot),$(shell command -v godot),/Applications/Godot.app/Contents/MacOS/Godot)
 export JOBS ?= 4
 PYTHON = python3.15
-.PHONY: help doctor inventory outdated update report test stage verify verify-clean verify-host probe-metal
+.PHONY: help doctor inventory outdated update report test stage verify verify-clean verify-host verify-bridge probe-metal
 
 help:
-	@echo 'doctor  inventory  outdated  update  report  test  stage  probe-metal  verify-host  verify  verify-clean'
+	@echo 'doctor  inventory  outdated  update  report  test  stage  probe-metal  verify-bridge  verify-host  verify  verify-clean'
 
 doctor:
 	$(MAKE) -C ../GodotApple doctor
@@ -28,6 +28,9 @@ probe-metal:
 	$(MAKE) -C ../GodotApple probe-metal
 	scripts/probe-metal
 
+verify-bridge:
+	scripts/test-bridge
+
 verify-host: test
 	scripts/stage-runtime.sh --check
 	scripts/check-ios.sh
@@ -40,6 +43,7 @@ verify: doctor
 	$(MAKE) -C ../GodotApple test-abi GODOT_BIN="$(GODOT_BIN)"
 	$(MAKE) -C ../SwiftGodot verify
 	$(MAKE) -C ../SwiftGodot build-docs
+	$(MAKE) verify-bridge
 	$(MAKE) verify-host
 
 # Always use a new directory. Never erase a developer's DerivedData.
