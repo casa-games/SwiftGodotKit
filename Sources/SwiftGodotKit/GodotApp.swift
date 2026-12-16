@@ -83,6 +83,8 @@ public class GodotApp: ObservableObject {
     @ObservationIgnored private let pendingLayout = NSHashTable<TTGodotAppView>.weakObjects()
     @ObservationIgnored private let pendingWindow = NSHashTable<TTGodotWindow>.weakObjects()
     @ObservationIgnored private var isStarting = false
+    private enum EngineStartup { case waiting, starting, running, failed }
+    @ObservationIgnored private var engineStartup = EngineStartup.waiting
     @ObservationIgnored private var isStopping = false
     @ObservationIgnored private var stopRequested = false
     @ObservationIgnored private var callDepth = 0
@@ -202,11 +204,12 @@ public class GodotApp: ObservableObject {
 
     @discardableResult
     public func start() -> Bool {
-        guard !isStarting, !isStopping, !stopRequested else { return false }
+        guard !isStarting, !isStopping, !stopRequested,
+              engineStartup != .starting, engineStartup != .failed else { return false }
         isStarting = true
         defer { isStarting = false }
         performEngineCall { startEngine() }
-        return instance != nil
+        return instance != nil && engineStartup != .failed
     }
 
     private func startEngine() {
@@ -283,6 +286,45 @@ public class GodotApp: ObservableObject {
         pollBridgeAndReadiness()
     }
 
+    /// A SwiftUI update can reenter while the native layer or the engine is starting.
+    /// Guard both steps, since rebinding a surface mid-start replaces Godot's active layer.
+    func prepareSurface(for view: TTGodotAppView, bind: () -> Bool, start: () -> Bool) -> Bool {
+        guard !isStopping, !stopRequested else { return false }
+        switch engineStartup {
+        case .starting:
+            queueStart(view)
+            return false
+        case .failed:
+            return false
+        case .running:
+            return bind() && !stopRequested
+        case .waiting:
+            break
+        }
+
+        engineStartup = .starting
+        guard bind(), !stopRequested else {
+            engineStartup = .waiting
+            return false
+        }
+        // Native setup may have partially initialized global state. Do not retry it.
+        guard start() else {
+            engineStartup = .failed
+            pendingStart.removeAllObjects()
+            emitRuntimeEvent(.startupFailure(GodotStartupFailureEvent(
+                reason: .engineStartFailed,
+                sourcePath: normalizedPath(launchSourceOverride) ?? path,
+                scene: normalizedScene(launchSceneOverride)
+            )))
+            return false
+        }
+        guard !stopRequested else { return false }
+        engineStartup = .running
+        pendingStart.remove(view)
+        startPending()
+        return !stopRequested
+    }
+
     /// Finish an active Swift/native call before destroying the objects it still uses.
     /// Main-actor isolation alone does not prevent synchronous callbacks from reentering stop().
     func performEngineCall(_ body: () -> Void) {
@@ -307,6 +349,7 @@ public class GodotApp: ObservableObject {
         defer { isStopping = false }
         let engine = instance
         instance = nil
+        engineStartup = .waiting
         let wasAttached = hostBridge != nil
         hostBridge?.onMessageToHost = nil
         hostBridge = nil
@@ -535,7 +578,7 @@ public class GodotApp: ObservableObject {
     }
 
     func pollBridgeAndReadiness() {
-        guard !stopRequested else { return }
+        guard !stopRequested, engineStartup != .failed else { return }
         drainPendingWindows()
         _ = ensureHostBridgeAttached()
         notifyReadyIfPossible()
