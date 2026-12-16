@@ -12,18 +12,18 @@ changing the engine, the bindings or the host.
 
 ## Start here
 
-The v0.1.0 source release uses three sibling checkouts. GodotApple builds the
+The 27.3 evaluation uses three sibling checkouts. GodotApple builds the
 engine, SwiftGodot generates the Swift bindings, and SwiftGodotKit connects
 both to SwiftUI. Only the Kit and the bindings are Swift package dependencies
 of the example app.
 
-Use an Apple silicon Mac with macOS 27.2 or newer, Xcode 27.2 (Swift 6.4.2), the
-iOS 27.2 Simulator runtime, XcodeGen 2.49.1, Python 3.15.3 and uv 0.13.15.
+Use an Apple silicon Mac with macOS 27.3 or newer, Xcode 27.3 (Swift 6.4.4), the
+iOS 27.3 Simulator runtime, XcodeGen 2.49.1, Python 3.15.3 and uv 0.13.16.
 Install the [official Godot 4.8 stable editor](https://github.com/godotengine/godot-builds/releases/tag/4.8-stable).
-Both arm64 slices target iOS 27.2. See [compatibility](COMPATIBILITY.md)
+Both arm64 slices target iOS 27.3. See [compatibility](COMPATIBILITY.md)
 for the complete tool and dependency list.
 
-Clone the matching tags in a new directory. Git checks out each tag in
+The commands below reproduce the published 27.2 baseline. To evaluate 27.3, use the matching local evaluation branches in all three repositories. Git checks out each tag in
 detached HEAD mode. Create a branch before making your own changes.
 
 ```sh

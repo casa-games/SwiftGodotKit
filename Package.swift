@@ -1,9 +1,9 @@
-// swift-tools-version: 6.4.2
+// swift-tools-version: 6.4.4
 import PackageDescription
 
 let package = Package(
     name: "SwiftGodotKit",
-    platforms: [.iOS("27.2")],
+    platforms: [.iOS("27.3")],
     products: [.library(name: "SwiftGodotKit", targets: ["SwiftGodotKit"])],
     dependencies: [.package(path: "../SwiftGodot")],
     targets: [
