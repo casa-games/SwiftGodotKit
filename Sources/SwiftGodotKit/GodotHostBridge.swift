@@ -6,6 +6,15 @@ internal import GDExtension
 final class SwiftGodotHostBridge: Node {
     static let nodeName = "__swiftgodotkit_bridge__"
 
+    // This class is registered manually, outside the generated extension entry point.
+    static func initialize(at level: ExtensionInitializationLevel) {
+        if level == .scene { register(type: SwiftGodotHostBridge.self) }
+    }
+
+    static func deinitialize(at level: ExtensionInitializationLevel) {
+        if level == .scene { unregister(type: SwiftGodotHostBridge.self) }
+    }
+
     var onMessageToHost: ((VariantDictionary) -> Void)?
     private var lastHostViewId: Int64?
 
