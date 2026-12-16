@@ -1,6 +1,6 @@
 # Axolotl SwiftUI sample
 
-This iOS 27.2 example embeds the Godot project in a Swift 6 app. Follow
+This iOS 27.3 example embeds the Godot project in a Swift 6 app. Follow
 the [Kit setup](../../README.md#start-here) through `make doctor` first.
 
 The container shows the score and a **Restart game** button above the Godot
