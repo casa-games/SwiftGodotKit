@@ -54,6 +54,38 @@ struct TimingTests {
         #expect(abs(sum - frame.durationMS) < 0.000001)
     }
 
+    @Test func compareFrameDispatchWithAndWithoutSampling() {
+        let app = GodotApp(packFile: "unused.pck")
+        let view = UIGodotAppView(frame: .zero)
+        let link = CADisplayLink(target: view, selector: #selector(UIGodotAppView.iterate(_:)))
+        defer { link.invalidate() }
+        // Measure host dispatch in isolation. Never gate a build on the speed of
+        // the Mac running Simulator, or mix these timings with rendered frames.
+        let count = 5_000
+        let rounds = 7
+        var iterations = 0
+        var samples = 0
+        func measure() -> Double {
+            let start = CACurrentMediaTime()
+            for _ in 0..<count {
+                app.runFrame(link, beginRendering: {}, iteration: { iterations += 1 }, endRendering: {}, bridge: {})
+            }
+            return (CACurrentMediaTime() - start) * 1_000_000 / Double(count)
+        }
+        var plain: [Double] = []
+        var timed: [Double] = []
+        for round in 0..<rounds {
+            plain.append(measure())
+            #expect(samples == round * count)
+            app.onFrameTiming = { _ in samples += 1 }
+            timed.append(measure())
+            app.onFrameTiming = nil
+        }
+        #expect(iterations == 2 * rounds * count)
+        #expect(samples == rounds * count)
+        print("Median host dispatch in µs per call · off \(plain.sorted()[rounds / 2]) · on \(timed.sorted()[rounds / 2])")
+    }
+
     #if targetEnvironment(simulator)
     @Test func simulatorOverridesOnlyTheDrawableScale() {
         let app = GodotApp(packFile: "unused.pck")
@@ -61,7 +93,7 @@ struct TimingTests {
         view.app = app
         view.contentScaleFactor = 3
         #expect(view.drawableScale == 3)
-        for invalid in [0, -1, 1.5, Double.nan, Double.infinity] {
+        for invalid in [0, -1, 0.249, 1.001, 1.5, Double.nan, Double.infinity, -Double.infinity] {
             app.simulatorRenderScale = invalid
             #expect(view.drawableScale == 3)
         }
