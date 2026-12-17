@@ -109,4 +109,3 @@ class StackReleaseTests(TestCase):
             with self.assertRaisesRegex(ValueError, "build failed"):
                 release.lane(self.root, "engine", {})
         task.assert_called_once()
-
