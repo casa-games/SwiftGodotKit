@@ -46,7 +46,9 @@ as an independent port.
 3. Run `make verify-clean LIVE=1`. Each public main must match the current
    checkout. The command clones the three sources into a new temporary
    directory. It builds the engine and bindings concurrently, then runs
-   the host checks sequentially. Set `JOBS` per worker. The official
+   staging, bridge and unit checks. The package, Signal and demo builds
+   then use separate Xcode output directories in parallel. Set `JOBS` per
+   worker and `STACK_WORKERS=1` for serial execution on smaller hosts. The official
    Godot editor, installed SDKs and system package download caches may be
    reused. No previously staged framework or DerivedData is needed.
 4. Inspect the printed log directory and `build/clean-stack.json`. It records

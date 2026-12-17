@@ -22,8 +22,12 @@ PROOF = KIT / "build" / "clean-stack.json"
 LANES = {
     "engine": ("GodotApple", "build", "test", "verify", "test-abi", "test-gles"),
     "bindings": ("SwiftGodot", "verify", "build-docs"),
-    "host": ("SwiftGodotKit", "stage", "doctor", "verify-bridge", "verify-host"),
+    "host": ("SwiftGodotKit", "stage", "doctor", "verify-bridge", "test"),
+    "package": ("SwiftGodotKit", "verify-package"),
+    "signal": ("SwiftGodotKit", "verify-signal"),
+    "demo": ("SwiftGodotKit", "verify-demo"),
 }
+PHASES = (("engine", "bindings"), ("host",), ("package", "signal", "demo"))
 
 
 def snapshot(root):
@@ -80,6 +84,21 @@ def build_environment(root):
     return env
 
 
+def run_phases(root, env):
+    # Independent Xcode schemes have separate output roots and disposable simulators.
+    # Never launch a host build before the staged runtime and bridge checks pass.
+    workers = int(env.get("STACK_WORKERS", "3"))
+    if not 1 <= workers <= 3:
+        raise ValueError("Use STACK_WORKERS=1, 2 or 3")
+    times = {}
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for phase in PHASES:
+            tasks = {name: pool.submit(lane, root, name, env) for name in phase}
+            for name, task in tasks.items():
+                times[name] = task.result()
+    return times
+
+
 def verify_clean(live):
     start = time.monotonic()
     commits = snapshot(STACK)
@@ -87,11 +106,7 @@ def verify_clean(live):
     print(f"Fresh stack and logs · {root}", flush=True)
     checkout(STACK, root, commits, live)
     env = build_environment(root)
-    # Build the two independent inputs together. Only the host needs both.
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        tasks = {key: pool.submit(lane, root, key, env) for key in ("engine", "bindings")}
-        times = {k: task.result() for k, task in tasks.items()}
-    times["host"] = lane(root, "host", env)
+    times = run_phases(root, env)
     if snapshot(root) != commits or snapshot(STACK) != commits:
         raise ValueError("Checkout changed during verification")
     proof = dict(version=1, public=live, repositories=commits, seconds=times,

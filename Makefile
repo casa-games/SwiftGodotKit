@@ -31,11 +31,21 @@ probe-metal:
 verify-bridge:
 	scripts/test-bridge
 
+.PHONY: verify-package verify-signal verify-demo
+verify-package:
+	scripts/check-ios.sh
+
+verify-signal:
+	Examples/AppleHost/verify.sh
+
+verify-demo:
+	$(MAKE) -C Samples/AxolotlDemo build-ios-simulator
+
 verify-host: test
 	scripts/stage-runtime.sh --check
-	scripts/check-ios.sh
-	Examples/AppleHost/verify.sh
-	$(MAKE) -C Samples/AxolotlDemo build-ios-simulator
+	$(MAKE) verify-package
+	$(MAKE) verify-signal
+	$(MAKE) verify-demo
 
 # The coordinated release lane exercises identical bindings on both editors.
 # The mobile archives remain the normal GodotApple build.

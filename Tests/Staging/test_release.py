@@ -112,6 +112,35 @@ class StackReleaseTests(TestCase):
         with self.assertRaisesRegex(ValueError, "Commit"):
             release.check_consumer(self.root, self.repo, self.pins)
 
+    def test_each_phase_waits_for_its_prerequisites(self):
+        completed = set()
+
+        def verify(root, name, env):
+            if name == "host":
+                self.assertTrue({"engine", "bindings"} <= completed)
+            elif name in {"package", "signal", "demo"}:
+                self.assertIn("host", completed)
+            completed.add(name)
+            return 1
+
+        with patch.object(release, "lane", side_effect=verify):
+            for workers in ["1", "3"]:
+                completed.clear()
+                times = release.run_phases(self.root, {"STACK_WORKERS": workers})
+                self.assertEqual(set(times), set(release.LANES))
+            with self.assertRaises(ValueError):
+                release.run_phases(self.root, {"STACK_WORKERS": "0"})
+
+    def test_failed_prep_stops_all_xcode_builds(self):
+        def fail(root, name, env):
+            if name == "host":
+                raise ValueError("staging")
+
+        with patch.object(release, "lane", side_effect=fail) as run:
+            with self.assertRaisesRegex(ValueError, "staging"):
+                release.run_phases(self.root, {})
+            self.assertEqual({call.args[1] for call in run.call_args_list}, {"engine", "bindings", "host"})
+
     def test_no_followup_after_failed_stage(self):
         with patch.object(release.subprocess, "run", return_value=subprocess.CompletedProcess([], 2)) as task:
             with self.assertRaisesRegex(ValueError, "build failed"):
