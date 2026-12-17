@@ -90,11 +90,21 @@ public class GodotApp: ObservableObject {
     @ObservationIgnored private var callDepth = 0
     @ObservationIgnored private var pendingMessages: [UUID: VariantDictionary] = [:]
 
+    /// Set before start() to time source preparation and native engine setup.
+    @ObservationIgnored public var onStartupTiming: (@MainActor (GodotStartupTiming) -> Void)?
+
     #if os(macOS)
     internal let appDelegate: GodotAppDelegate
     #endif
 
     #if os(iOS)
+    /// Receives one sample per executed display-link iteration. Keep the callback short.
+    @ObservationIgnored public var onFrameTiming: (@MainActor (GodotFrameTiming) -> Void)?
+    #if targetEnvironment(simulator)
+    /// Opt-in diagnostic multiplier for the main drawable. Set before attaching the view.
+    /// Values outside 0.25...1 use the original display scale.
+    @ObservationIgnored public var simulatorRenderScale: Double = 1
+    #endif
     @ObservationIgnored let windows = NSHashTable<TTGodotWindow>.weakObjects()
     @ObservationIgnored var touches: [UITouch?] = []
     @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []
@@ -225,11 +235,42 @@ public class GodotApp: ObservableObject {
         #endif
         let scene = normalizedScene(launchSceneOverride)
         let sourcePath = normalizedPath(launchSourceOverride) ?? path
-        guard let startupSource = validateStartupSource(sourcePath: sourcePath, scene: scene) else {
+        let args = measureStartup(.prepare) { launchArguments(sourcePath: sourcePath, scene: scene) }
+        guard let args, !stopRequested else { return }
+        Logger.App.info("GodotApp.start renderer=\(self.renderingMethod, privacy: .public)")
+
+        measureStartup(.createInstance) { instance = GodotInstance.create(args: args) }
+        guard let instance else {
+            Logger.App.error("GodotApp.start failed to create GodotInstance")
+            emitRuntimeEvent(
+                .startupFailure(
+                    GodotStartupFailureEvent(
+                        reason: .instanceCreationFailed,
+                        sourcePath: sourcePath,
+                        scene: scene
+                    )
+                )
+            )
             return
         }
+        isPaused = false
+        Logger.App.info("GodotApp.start created instance. isStarted=\(instance.isStarted())")
+
+#if os(macOS)
+        NSApplication.shared.delegate = appDelegate
+#endif
 
         guard !stopRequested else { return }
+        startPending()
+        pollBridgeAndReadiness()
+    }
+
+    private func launchArguments(sourcePath: String, scene: String?) -> [String]? {
+        guard let startupSource = validateStartupSource(sourcePath: sourcePath, scene: scene) else {
+            return nil
+        }
+
+        guard !stopRequested else { return nil }
         var args: [String] = []
         switch startupSource {
         case .directory(let directory):
@@ -258,32 +299,7 @@ public class GodotApp: ObservableObject {
             args.append(scene)
         }
         args.append(contentsOf: extraArgs)
-        Logger.App.info("GodotApp.start renderer=\(self.renderingMethod, privacy: .public)")
-
-        instance = GodotInstance.create(args: args)
-        guard let instance else {
-            Logger.App.error("GodotApp.start failed to create GodotInstance")
-            emitRuntimeEvent(
-                .startupFailure(
-                    GodotStartupFailureEvent(
-                        reason: .instanceCreationFailed,
-                        sourcePath: sourcePath,
-                        scene: scene
-                    )
-                )
-            )
-            return
-        }
-        isPaused = false
-        Logger.App.info("GodotApp.start created instance. isStarted=\(instance.isStarted())")
-        
-#if os(macOS)
-        NSApplication.shared.delegate = appDelegate
-#endif
-
-        guard !stopRequested else { return }
-        startPending()
-        pollBridgeAndReadiness()
+        return args
     }
 
     /// A SwiftUI update can reenter while the native layer or the engine is starting.
@@ -303,12 +319,12 @@ public class GodotApp: ObservableObject {
         }
 
         engineStartup = .starting
-        guard bind(), !stopRequested else {
+        guard measureStartup(.bindSurface, bind), !stopRequested else {
             engineStartup = .waiting
             return false
         }
         // Native setup may have partially initialized global state. Do not retry it.
-        guard start() else {
+        guard measureStartup(.startInstance, start) else {
             engineStartup = .failed
             pendingStart.removeAllObjects()
             emitRuntimeEvent(.startupFailure(GodotStartupFailureEvent(
@@ -369,6 +385,10 @@ public class GodotApp: ObservableObject {
             emitRuntimeEvent(.bridge(GodotBridgeEvent(state: .detached)))
         }
         runtimeEventHandlers.removeAll()
+        onStartupTiming = nil
+        #if os(iOS)
+        onFrameTiming = nil
+        #endif
     }
 
     public func pause() {

@@ -3,10 +3,10 @@ export PATH := /opt/homebrew/bin:$(CURDIR)/../SwiftGodot/.build/tools:$(PATH)
 export GODOT_BIN ?= $(or $(wildcard $(CURDIR)/../SwiftGodot/.build/tools/godot),$(shell command -v godot),/Applications/Godot.app/Contents/MacOS/Godot)
 export JOBS ?= 4
 PYTHON = python3.15
-.PHONY: help doctor inventory outdated update report test stage verify verify-modern verify-clean verify-host verify-bridge probe-metal
+.PHONY: help doctor inventory outdated update report test stage verify verify-modern verify-clean verify-stack release-check verify-host verify-bridge probe-metal
 
 help:
-	@echo 'doctor  inventory  outdated  update  report  test  stage  probe-metal  verify-bridge  verify-host  verify  verify-modern  verify-clean'
+	@echo 'doctor  inventory  outdated  update  report  test  stage  probe-metal  verify-bridge  verify-host  verify  verify-modern  verify-stack  verify-clean  release-check  upstream-status  upstream-diff'
 
 doctor:
 	$(MAKE) -C ../GodotApple doctor
@@ -31,17 +31,28 @@ probe-metal:
 verify-bridge:
 	scripts/test-bridge
 
+.PHONY: verify-package verify-signal verify-demo
+verify-package:
+	scripts/check-ios.sh
+
+verify-signal:
+	Examples/AppleHost/verify.sh
+
+verify-demo:
+	$(MAKE) -C Samples/AxolotlDemo build-ios-simulator
+
 verify-host: test
 	scripts/stage-runtime.sh --check
-	scripts/check-ios.sh
-	Examples/AppleHost/verify.sh
-	$(MAKE) -C Samples/AxolotlDemo build-ios-simulator
+	$(MAKE) verify-package
+	$(MAKE) verify-signal
+	$(MAKE) verify-demo
 
 # The coordinated release lane exercises identical bindings on both editors.
 # The mobile archives remain the normal GodotApple build.
 verify verify-modern: doctor
 	$(MAKE) -C ../GodotApple test
 	$(MAKE) -C ../GodotApple verify
+	$(MAKE) -C ../GodotApple test-gles
 	$(MAKE) -C ../GodotApple test-abi GODOT_BIN="$(GODOT_BIN)"
 	$(MAKE) -C ../SwiftGodot $@
 	$(MAKE) -C ../SwiftGodot build-docs
@@ -52,8 +63,19 @@ verify verify-modern: doctor
 	fi
 	$(MAKE) verify-host
 
-# Always use a new directory. Never erase a developer's DerivedData.
+# Keep the normal lane incremental. The release proof must start with fresh sources.
+verify-stack:
+	$(MAKE) -C ../GodotApple build
+	$(MAKE) stage
+	$(MAKE) verify
+
 verify-clean:
-	@set -eu; work=$$(mktemp -d "$${TMPDIR:-/tmp}/kit-check.XXXXXXXX"); \
-	echo "Fresh SwiftPM and Xcode outputs: $$work"; \
-	KIT_BUILD_ROOT="$$work/ios" SWIFTGODOT_SCRATCH="$$work/bindings" $(MAKE) verify
+	@$(PYTHON) -IB scripts/release.py clean $(if $(filter 1,$(LIVE)),--live)
+
+release-check:
+	@$(PYTHON) -IB scripts/release.py check $(if $(RELEASE_TAG),--tag "$(RELEASE_TAG)") $(if $(GAME_ROOT),--game "$(GAME_ROOT)")
+
+.PHONY: upstream-status upstream-diff
+upstream-status upstream-diff:
+	@$(PYTHON) -IB scripts/upstream.py $(@:upstream-%=%) $(if $(filter 1,$(LIVE)),--live) $(if $(filter 1,$(JSON)),--json) \
+	    $(if $(GAME_ROOT),--game "$(GAME_ROOT)") $(if $(GODOT_SOURCE),--godot-source "$(GODOT_SOURCE)")

@@ -87,8 +87,8 @@ Resolved source packages:
         with self.assertRaisesRegex(ValueError, "archive"):
             graph.verify_product(self.root, d, "ios-arm64-simulator", receipt)
 
-    def runtime_fixture(self, platform="iphoneos"):
-        product = self.root / f"Build/Products/Release-{platform}"
+    def runtime_fixture(self, platform="iphoneos", configuration="Release"):
+        product = self.root / f"Build/Products/{configuration}-{platform}"
         intermediates = self.root / "Build/Intermediates.noindex"
 
         def inputs(project, target, name, modules):
@@ -123,6 +123,40 @@ Resolved source packages:
             graph.verify_runtime(self.root, product, app)
         table[app / "Host"] = load + f"  path {product}/PackageFrameworks (offset 12)\n"
         with self.assertRaisesRegex(ValueError, "unexpected framework"):
+            graph.verify_runtime(self.root, product, app)
+
+    @patch.object(graph, "load_commands")
+    def test_device_debug_ignores_only_the_current_mac_package_runpath(self, commands):
+        product, app, source, embedded, load = self.runtime_fixture(configuration="Debug")
+        debug = app / "Host.debug.dylib"
+        debug.touch()
+        package = f"  path {product}/PackageFrameworks (offset 12)\n"
+        bundle = "  path @executable_path/Frameworks (offset 12)\n"
+        table = {
+            debug: load + package + bundle,
+            source: "  uuid original\n",
+            embedded: "  uuid original\n",
+        }
+        commands.side_effect = table.__getitem__
+        graph.verify_runtime(self.root, product, app)
+
+        old = self.root / "Stale/Debug-iphoneos/PackageFrameworks"
+        (old / "SwiftGodot.framework").mkdir(parents=True)
+        (old / "SwiftGodot.framework/SwiftGodot").touch()
+        for path in (str(old), "@loader_path/../PackageFrameworks"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "unexpected framework"):
+                table[debug] = load + package + f"  path {path} (offset 12)\n" + bundle
+                graph.verify_runtime(self.root, product, app)
+
+        table[debug] = load + package
+        with self.assertRaisesRegex(ValueError, "cannot be resolved"):
+            graph.verify_runtime(self.root, product, app)
+        table[debug] += bundle
+        table[embedded] = "  uuid stale\n"
+        with self.assertRaisesRegex(ValueError, "unexpected framework"):
+            graph.verify_runtime(self.root, product, app)
+        embedded.unlink()
+        with self.assertRaisesRegex(ValueError, "cannot be resolved"):
             graph.verify_runtime(self.root, product, app)
 
     @patch.object(graph, "load_commands")

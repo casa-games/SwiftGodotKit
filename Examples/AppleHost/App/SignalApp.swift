@@ -4,36 +4,50 @@ import SwiftUI
 
 @main
 struct SignalApp: App {
-    @State private var link = SignalLink()
-
     var body: some Scene {
         WindowGroup {
-            ZStack {
-                GodotAppView(onReady: link.connect)
-                    .environment(\.godotApp, link.engine)
-                    .ignoresSafeArea()
-                VStack(spacing: 12) {
-                    Text("ORBITAL STATION")
-                        .font(.caption.weight(.bold)).tracking(3)
-                        .foregroundStyle(.mint)
-                    Text(link.status)
-                        .font(.system(.largeTitle, design: .rounded).bold().monospacedDigit())
-                        .accessibilityIdentifier("status")
-                        .accessibilityValue(link.hasResumed ? "Resumed" : "Initial")
-                    Spacer()
-                    Text("Tap the planet to send a signal")
-                        .font(.callout)
-                    Button("Reset", systemImage: "arrow.counterclockwise", action: link.reset)
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .tint(.mint).foregroundStyle(.black)
-                        .disabled(!link.connected)
-                }
-                .padding(.vertical, 28)
-                .foregroundStyle(.white)
+            #if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("--surface-test") {
+                SurfaceProbe()
+            } else {
+                SignalView()
             }
-            .preferredColorScheme(.dark)
+            #else
+            SignalView()
+            #endif
         }
+    }
+}
+
+private struct SignalView: View {
+    @State private var link = SignalLink()
+
+    var body: some View {
+        ZStack {
+            GodotAppView(onReady: link.connect)
+                .environment(\.godotApp, link.engine)
+                .ignoresSafeArea()
+            VStack(spacing: 12) {
+                Text("ORBITAL STATION")
+                    .font(.caption.weight(.bold)).tracking(3)
+                    .foregroundStyle(.mint)
+                Text(link.status)
+                    .font(.system(.largeTitle, design: .rounded).bold().monospacedDigit())
+                    .accessibilityIdentifier("status")
+                    .accessibilityValue(link.hasResumed ? "Resumed" : "Initial")
+                Spacer()
+                Text("Tap the planet to send a signal")
+                    .font(.callout)
+                Button("Reset", systemImage: "arrow.counterclockwise", action: link.reset)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .tint(.mint).foregroundStyle(.black)
+                    .disabled(!link.connected)
+            }
+            .padding(.vertical, 28)
+            .foregroundStyle(.white)
+        }
+        .preferredColorScheme(.dark)
     }
 }
 

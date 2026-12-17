@@ -51,6 +51,10 @@ public struct GodotAppView: UIViewRepresentable {
 
     public func updateUIView(_ uiView: UIGodotAppView, context: Context) {
         app?.configureLaunch(source: source, scene: scene)
+        if uiView.contentScaleFactor != context.environment.displayScale {
+            uiView.contentScaleFactor = context.environment.displayScale
+            uiView.setNeedsLayout()
+        }
         uiView.source = source
         uiView.scene = scene
         uiView.onReady = onReady
@@ -62,6 +66,26 @@ public struct GodotAppView: UIViewRepresentable {
 
 typealias TTGodotAppView = UIGodotAppView
 typealias TTGodotWindow = UIGodotWindow
+
+/// The rendering layer and UIKit use points. Godot's window and input use pixels.
+/// Preserve out-of-bounds drags, but keep the last fractional in-bounds point
+/// inside the integer viewport even when the drawable scale is fractional.
+struct DrawableGeometry {
+    let bounds: CGRect
+    let scale: CGFloat
+
+    var size: Vector2i {
+        Vector2i(x: Int32(bounds.width * scale), y: Int32(bounds.height * scale))
+    }
+
+    func pixel(_ point: CGPoint) -> Vector2i {
+        var x = Int32((point.x - bounds.minX) * scale)
+        var y = Int32((point.y - bounds.minY) * scale)
+        if point.x < bounds.maxX, size.x > 0 { x = min(x, size.x - 1) }
+        if point.y < bounds.maxY, size.y > 0 { y = min(y, size.y - 1) }
+        return Vector2i(x: x, y: y)
+    }
+}
 
 public class UIGodotAppView: UIView {
     public var renderingLayer: CALayer? = nil
@@ -105,7 +129,7 @@ public class UIGodotAppView: UIView {
         let initial = window?.windowScene?.screen.bounds.size ?? bounds.size
         let size = max(1, initial.width, initial.height)
         renderingLayer.frame.size = CGSize(width: size, height: size)
-        renderingLayer.contentsScale = self.contentScaleFactor
+        renderingLayer.contentsScale = drawableScale
         
         layer.addSublayer(renderingLayer)
         self.renderingLayer = renderingLayer
@@ -122,19 +146,34 @@ public class UIGodotAppView: UIView {
         }
     }
     
+    var drawableScale: CGFloat {
+        #if targetEnvironment(simulator)
+        if let scale = app?.simulatorRenderScale, (0.25...1).contains(scale) {
+            return contentScaleFactor * scale
+        }
+        #endif
+        return contentScaleFactor
+    }
+
+    var drawable: DrawableGeometry {
+        DrawableGeometry(bounds: bounds, scale: renderingLayer?.contentsScale ?? drawableScale)
+    }
+
     func resizeWindow() {
         guard app?.instance != nil, let embedded else { return }
-        
         DisplayServerAppleEmbeddedBridge.resizeWindow(
             embedded,
-            size: Vector2i(x: Int32(self.bounds.size.width * self.contentScaleFactor), y: Int32(self.bounds.size.height * self.contentScaleFactor)),
+            size: drawable.size,
             id: Int32(DisplayServer.mainWindowId)
         )
     }
 
     public override func layoutSubviews() {
         if let renderingLayer {
-            renderingLayer.frame = self.bounds
+            if renderingLayer.contentsScale != drawableScale {
+                renderingLayer.contentsScale = drawableScale
+            }
+            renderingLayer.frame = bounds
             if didInitializeRenderingLayer {
                 let layerPointer = Unmanaged.passUnretained(renderingLayer).toOpaque()
                 libgodot.libgodot_ios_layout_rendering_layer(layerPointer)
@@ -215,144 +254,68 @@ public class UIGodotAppView: UIView {
     }
 
     public override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let app, app.instance != nil, let renderingLayer else { return }
-        let contentsScale = renderingLayer.contentsScale
-        
-        var touchData: [[String : Any]] = []
-        for touch in touches {
-            var location = touch.location(in: self)
-            if !bounds.contains(location) {
-                continue
-            }
-            let touchId = app.getTouchId(touch: touch)
-            if touchId == -1 {
-                continue
-            }
-            location.x -= renderingLayer.frame.origin.x
-            location.y -= renderingLayer.frame.origin.y
-            let tapCount = touch.tapCount
-            touchData.append([ "touchId": touchId, "location": location, "tapCount": tapCount ])
-        }
-        {
-            let windowId = Int32(DisplayServer.mainWindowId)
-            for touch in touchData {
-                guard let touchId = touch["touchId"] as? Int,
-                      let location = touch["location"] as? CGPoint,
-                      let tapCount = touch["tapCount"] as? Int,
-                      let displayServer = DisplayServerAppleEmbeddedBridge.getSingleton()
-                else { continue }
-                
-                DisplayServerAppleEmbeddedBridge.touchPress(
-                    displayServer,
-                    idx: Int32(touchId),
-                    x: Int32(location.x * contentsScale),
-                    y: Int32(location.y * contentsScale),
-                    pressed: true,
-                    doubleClick: tapCount > 1,
-                    window: windowId
-                )
-            }
-        }()
+        forward(touches, phase: .began)
     }
-    
+
     public override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let app, let renderingLayer, app.instance != nil else { return }
-        let contentsScale = renderingLayer.contentsScale
-        
-        var touchData: [[String : Any]] = []
-        for touch in touches {
-            let touchId = app.getTouchId(touch: touch)
-            if touchId == -1 {
-                continue
-            }
-            var location = touch.location(in: self)
-            location.x -= renderingLayer.frame.origin.x
-            location.y -= renderingLayer.frame.origin.y
-            var prevLocation = touch.previousLocation(in: self)
-            prevLocation.x -= renderingLayer.frame.origin.x
-            prevLocation.y -= renderingLayer.frame.origin.y
-            let alt = touch.altitudeAngle
-            let azim = touch.azimuthUnitVector(in: self)
-            let force = touch.force
-            let maximumPossibleForce = touch.maximumPossibleForce
-            touchData.append([ "touchId": touchId, "location": location, "prevLocation": prevLocation, "alt": alt, "azim": azim, "force": force, "maximumPossibleForce": maximumPossibleForce ])
-        }
-        
-        {
-            let windowId = Int32(DisplayServer.mainWindowId)
-            for touch in touchData {
-                guard let touchId = touch["touchId"] as? Int,
-                      let location = touch["location"] as? CGPoint,
-                      let prevLocation = touch["prevLocation"] as? CGPoint,
-                      let alt = touch["alt"] as? CGFloat,
-                      let azim = touch["azim"] as? CGVector,
-                      let force = touch["force"] as? CGFloat,
-                      let maximumPossibleForce = touch["maximumPossibleForce"] as? CGFloat,
-                      let displayServer = DisplayServerAppleEmbeddedBridge.getSingleton() else { continue }
-                DisplayServerAppleEmbeddedBridge.touchDrag(displayServer, idx: Int32(touchId), prevX: Int32(prevLocation.x  * contentsScale), prevY: Int32(prevLocation.y  * contentsScale), x: Int32(location.x * contentsScale), y: Int32(location.y * contentsScale), pressure: Double(force) / Double(maximumPossibleForce), tilt: Vector2(x: Float(azim.dx) * Float(cos(alt)), y: Float(azim.dy) * cos(Float(alt))), window: windowId)
-            }
-        }()
+        forward(touches, phase: .moved)
     }
 
     public override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let app, let renderingLayer, app.instance != nil else { return }
-        let contentsScale = renderingLayer.contentsScale
-        
-        var touchData: [[String : Any]] = []
-        for touch in touches {
-            let touchId = app.getTouchId(touch: touch)
-            if touchId == -1 {
-                continue
-            }
-            var location = touch.location(in: self)
-            app.removeTouchId(id: touchId)
-            location.x -= renderingLayer.frame.origin.x
-            location.y -= renderingLayer.frame.origin.y
-            touchData.append([ "touchId": touchId, "location": location ])
-        }
-        
-        {
-            let windowId = Int32(DisplayServer.mainWindowId)
-            for touch in touchData {
-                guard let touchId = touch["touchId"] as? Int,
-                      let location = touch["location"] as? CGPoint,
-                      let displayServer = DisplayServerAppleEmbeddedBridge.getSingleton() else { continue }
-                DisplayServerAppleEmbeddedBridge.touchPress(
-                    displayServer,
-                    idx: Int32(touchId),
-                    x: Int32(location.x * contentsScale),
-                    y: Int32(location.y * contentsScale),
-                    pressed: false,
-                    doubleClick: false,
-                    window: windowId
-                )
-            }
-        }()
+        forward(touches, phase: .ended)
     }
-    
+
     public override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let app, app.instance != nil else { return }
-        var touchData: [[String : Any]] = []
-        for touch in touches {
-            let touchId = app.getTouchId(touch: touch)
-            if touchId == -1 {
-                continue
-            }
-            app.removeTouchId(id: touchId)
-            touchData.append([ "touchId": touchId ])
-        }
-        
-        {
-            let windowId = Int32(DisplayServer.mainWindowId)
-            for touch in touchData {
-                guard let touchId = touch["touchId"] as? Int,
-                      let displayServer = DisplayServerAppleEmbeddedBridge.getSingleton() else { continue }
-                
-                DisplayServerAppleEmbeddedBridge.touchesCanceled(displayServer, idx: Int32(touchId), window: windowId)
-            }
-        }()
+        forward(touches, phase: .cancelled)
     }
-    
+
+    private func forward(_ touches: Set<UITouch>, phase: UITouch.Phase) {
+        guard let app, app.instance != nil, renderingLayer != nil else { return }
+        app.performEngineCall {
+            guard let display = DisplayServerAppleEmbeddedBridge.getSingleton() else { return }
+            let window = Int32(DisplayServer.mainWindowId)
+            let geometry = drawable
+            for touch in touches {
+                let point = touch.location(in: self)
+                if phase == .began && !geometry.bounds.contains(point) { continue }
+
+                // Only a press allocates a contact. Ignore moves and releases
+                // belonging to a rejected or already cancelled contact.
+                let id = phase == .began ? app.getTouchId(touch: touch) : (app.touches.firstIndex(of: touch) ?? -1)
+                guard id >= 0 else { continue }
+                if phase == .ended || phase == .cancelled { app.removeTouchId(id: id) }
+
+                let index = Int32(id)
+                switch phase {
+                case .began, .ended:
+                    let location = geometry.pixel(point)
+                    DisplayServerAppleEmbeddedBridge.touchPress(
+                        display, idx: index, x: location.x, y: location.y,
+                        pressed: phase == .began, doubleClick: phase == .began && touch.tapCount > 1,
+                        window: window
+                    )
+                case .moved:
+                    let location = geometry.pixel(point)
+                    let previous = geometry.pixel(touch.previousLocation(in: self))
+                    let direction = touch.azimuthUnitVector(in: self)
+                    let tilt = Float(cos(touch.altitudeAngle))
+                    let maximum = touch.maximumPossibleForce
+                    DisplayServerAppleEmbeddedBridge.touchDrag(
+                        display, idx: index, prevX: previous.x, prevY: previous.y,
+                        x: location.x, y: location.y,
+                        pressure: maximum > 0 ? Double(touch.force / maximum) : 0,
+                        tilt: Vector2(x: Float(direction.dx) * tilt, y: Float(direction.dy) * tilt),
+                        window: window
+                    )
+                case .cancelled:
+                    DisplayServerAppleEmbeddedBridge.touchesCanceled(display, idx: index, window: window)
+                default:
+                    break
+                }
+            }
+        }
+    }
+
     public override func removeFromSuperview() {
         unregisterCallbacks()
         super.removeFromSuperview()
@@ -369,19 +332,22 @@ public class UIGodotAppView: UIView {
     }
 
     @objc
-    func iterate() {
+    func iterate(_ link: CADisplayLink) {
         guard let app, !app.isPaused, app.isDrawing else { return }
         app.performEngineCall {
             guard let instance = app.instance, instance.isStarted() else { return }
-            if let renderingLayer {
-                let layerPointer = Unmanaged.passUnretained(renderingLayer).toOpaque()
-                libgodot.libgodot_ios_start_rendering_layer(layerPointer)
+            let layer = renderingLayer
+            app.runFrame(link, beginRendering: {
+                if let layer {
+                    libgodot.libgodot_ios_start_rendering_layer(Unmanaged.passUnretained(layer).toOpaque())
+                }
+            }, iteration: {
                 _ = instance.iteration()
-                libgodot.libgodot_ios_stop_rendering_layer(layerPointer)
-            } else {
-                _ = instance.iteration()
-            }
-            app.pollBridgeAndReadiness()
+            }, endRendering: {
+                if let layer {
+                    libgodot.libgodot_ios_stop_rendering_layer(Unmanaged.passUnretained(layer).toOpaque())
+                }
+            }, bridge: app.pollBridgeAndReadiness)
         }
     }
 }

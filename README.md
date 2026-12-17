@@ -12,7 +12,7 @@ changing the engine, the bindings or the host.
 
 ## Start here
 
-The 27.3 evaluation uses three sibling checkouts. GodotApple builds the
+The 27.3 stack uses three sibling checkouts. GodotApple builds the
 engine, SwiftGodot generates the Swift bindings, and SwiftGodotKit connects
 both to SwiftUI. Only the Kit and the bindings are Swift package dependencies
 of the example app.
@@ -23,13 +23,15 @@ Install the [official Godot 4.8 stable editor](https://github.com/godotengine/go
 Both arm64 slices target iOS 27.3. See [compatibility](COMPATIBILITY.md)
 for the complete tool and dependency list.
 
-The commands below reproduce the published 27.2 baseline. To evaluate 27.3, use the matching local evaluation branches in all three repositories. Git checks out each tag in
-detached HEAD mode. Create a branch before making your own changes.
+Use the same release tag for all three siblings. `v0.1.0` targets 27.2.
+The `v0.2.0` source release targets 27.3. During release preparation, use
+the reviewed main commits until all three public tags have been verified.
+A tag checkout has detached HEAD. Create a branch before making changes.
 
 ```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/casa-games/GodotApple.git
-git clone --branch v0.1.0 --depth 1 https://github.com/casa-games/SwiftGodot.git
-git clone --branch v0.1.0 --depth 1 https://github.com/casa-games/SwiftGodotKit.git
+git clone --branch v0.2.0 --depth 1 https://github.com/casa-games/GodotApple.git
+git clone --branch v0.2.0 --depth 1 https://github.com/casa-games/SwiftGodot.git
+git clone --branch v0.2.0 --depth 1 https://github.com/casa-games/SwiftGodotKit.git
 ```
 
 Set `GODOT_BIN` to the executable inside the editor app. Build and stage the
@@ -61,8 +63,10 @@ want to reuse. Each application must resolve the same local SwiftGodot and
 SwiftGodotKit and the same reviewed remote revisions.
 
 Run `make verify` to include the engine, ABI, bindings and DocC checks.
-`make verify-clean` uses fresh SwiftGodot test and Xcode product directories.
-It retains the staged engine and existing download and documentation caches.
+`make verify-stack` builds and stages the engine, then runs the integrated
+checks. `make verify-clean` rebuilds all three committed repositories from
+isolated clones. Use `make verify-clean LIVE=1` for the public release proof.
+See [Coordinated releases](RELEASING.md) for status, comparison and tag checks.
 Set `JOBS` to limit parallel builds. Logs go under `scripts/build-root`'s
 printed path, outside Xcode's watched package directories. Use an absolute
 `KIT_BUILD_ROOT` to override it. Run the iOS checks sequentially.
@@ -103,6 +107,34 @@ OpenGL ES with Compatibility rendering. SwiftUI supplies display scale and
 the attached window supplies bounds. Programmatic secondary windows, engine
 restart in the same process and deployment to other Apple platforms need
 separate integration testing.
+
+## Measure startup and frame cost
+
+Set `game.onStartupTiming` and `game.onFrameTiming` before starting the
+engine. Both default to `nil` and run synchronously on the main actor.
+Store samples in a bounded buffer and process them after the run. A slow
+callback delays the next tick. Calling `stop()` clears both callbacks.
+
+- Startup reports source validation and argument preparation, native instance
+  creation, initial surface binding and engine startup. A failed attempt can
+  end after any phase. Use the startup failure event for the reason.
+- Each iOS frame sample covers the rendering layer's start, Godot iteration,
+  the layer's stop and the host bridge poll. The first sample marks the first
+  executed tick. A paused or skipped tick emits nothing.
+- Times are in Core Animation seconds. `timestamp` and `targetTimestamp`
+  come directly from the display link. `startTime` and `endTime` delimit
+  host work. Durations ending in `MS` are milliseconds. Thread CPU time
+  excludes time blocked and work on other threads. A gap between elapsed and
+  CPU time can have multiple causes. On the simulator the OpenGL ES present
+  call occurs inside `endRenderingMS`. Metal can wait inside `iterationMS`.
+  These timings cannot confirm GPU completion or display presentation.
+
+To compare simulator rendering costs, set `game.simulatorRenderScale` before
+creating the primary view under `#if targetEnvironment(simulator)`.
+The default is 1. A value of 0.5 halves each drawable dimension while keeping
+the same view bounds and mapping touches to the scaled window. Values outside
+0.25 through 1 fall back to the original scale. The simulator still reports
+the physical screen's scale separately.
 
 ## Swift 6 migration notes
 

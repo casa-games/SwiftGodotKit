@@ -118,6 +118,11 @@ def verify_runtime(derived, product, app):
         raise ValueError("Missing SwiftGodot framework import")
     # The simulator can use DerivedData. A device needs its own embedded copy.
     for path in re.findall(r"(?m)^ +path (.+) \(offset ", commands):
+        # Xcode's Debug link can put the Mac's package output before the
+        # bundle. That exact absolute path is unavailable on the iPhone.
+        if (product.name == "Debug-iphoneos" and product.is_absolute()
+                and path == str(product / "PackageFrameworks")):
+            continue
         candidate = Path(path.replace("@loader_path", str(app)).replace("@executable_path", str(app))) / relative
         if not candidate.is_file():
             continue

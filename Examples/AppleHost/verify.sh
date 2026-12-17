@@ -33,7 +33,7 @@ xcodebuild -project AppleHost.xcodeproj -scheme AppleHost -derivedDataPath "$out
     -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO \
     -enableCodeCoverage NO test-without-building >"$output/ui.log" 2>&1 || { tail -35 "$output/ui.log"; exit 1; }
 if grep -E '(^|: )warning:|LLVM Profile Error:|^error:|: error:' "$output/ui.log" >&2; then exit 1; fi
-for test in testMissingPack testTouchAndResetAfterResume; do
+for test in testMissingPack testTouchAndResetAfterResume testNativeSurface testHalfSurface; do
     grep -F "Test Case '-[SignalTests.SignalTests $test]' passed" "$output/ui.log"
 done
 grep -Fq '** TEST EXECUTE SUCCEEDED **' "$output/ui.log"
