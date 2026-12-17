@@ -43,6 +43,16 @@ Resolved source packages:
         graph.verify_log(self.log)
         self.validate()
 
+    def test_aliased_package_locations_still_require_the_correct_checkout(self):
+        alias = self.root / "developer root"
+        alias.symlink_to(graph.SWIFT.parent, target_is_directory=True)
+        log = self.log.replace(str(graph.SWIFT.parent), str(alias))
+        graph.verify_sources(log)
+        alias.unlink()
+        alias.symlink_to(self.packages, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "source location"):
+            graph.verify_sources(log)
+
     def test_wrong_graph_or_build_errors(self):
         for log in (self.log.replace("  SwiftGodot:", "  SwiftGodotBinary:"),
                     self.log.replace(str(graph.SWIFT), "/other"),
@@ -157,6 +167,20 @@ Resolved source packages:
             graph.verify_runtime(self.root, product, app)
         embedded.unlink()
         with self.assertRaisesRegex(ValueError, "cannot be resolved"):
+            graph.verify_runtime(self.root, product, app)
+
+    @patch.object(graph, "load_commands")
+    def test_linker_accepts_aliased_roots_but_rejects_identically_named_stale_objects(self, commands):
+        product, app, source, embedded, load = self.runtime_fixture("iphonesimulator")
+        alias = self.root / "alias"
+        alias.symlink_to(product, target_is_directory=True)
+        commands.return_value = load + f"  path {alias}/PackageFrameworks (offset 12)\n"
+        for path in (self.root / "Build").rglob("*.LinkFileList"):
+            path.write_text(path.read_text().replace(str(product), str(alias)))
+        graph.verify_runtime(self.root, product, app)
+        alias.unlink()
+        alias.symlink_to(self.root / "other", target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "linker inputs"):
             graph.verify_runtime(self.root, product, app)
 
     @patch.object(graph, "load_commands")

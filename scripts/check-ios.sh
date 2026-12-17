@@ -17,10 +17,16 @@ run() {
         tail -30 "$log" >&2
         exit 1
     fi
-    grep -Fq "SwiftGodot: $(cd ../SwiftGodot && pwd -P)" "$log" || {
-        echo "Expected the sibling SwiftGodot checkout in $log" >&2
-        exit 1
-    }
+    python3.15 -EBs - "$log" <<'PY'
+from pathlib import Path
+import sys
+from scripts.check_graph import verify_sources
+
+try:
+    verify_sources(Path(sys.argv[1]).read_text(errors="replace"))
+except ValueError as error:
+    sys.exit(f"{error} in {sys.argv[1]}")
+PY
     # An invalid startup fixture logs an application warning during XCTest.
     if grep -E '(^|: )warning:|LLVM Profile Error:|^error:|: error:' "$log" >&2; then exit 1; fi
     if [[ "$log" == */simulator.log ]]; then
