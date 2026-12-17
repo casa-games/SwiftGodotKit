@@ -71,3 +71,14 @@ require an engine-thread emitter. The host supports a single engine lifetime.
 Extension reloads reuse it. Destroying and recreating the engine in one
 process remains unverified. The shared-runtime shutdown fixture deliberately
 keeps a cached default resource until process exit.
+
+## Modern API verification
+
+Run `make -C ../GodotApple strict-editor` once after changing the native
+toolchain or source. Run `make verify-modern` here for the coordinated
+comparison. SwiftGodot checks the official interface and runs its compiled
+extensions on both the standard editor and the verified `deprecated=no`
+editor. The Kit bridge test repeats on both too. It checks core and scene
+registration, three GDScript-created bridge lifetimes and idempotent teardown
+against both Swift and ClassDB. The iOS tests and unsigned Release builds use
+the normal embedded archives. The strict editor is a macOS test tool only.
