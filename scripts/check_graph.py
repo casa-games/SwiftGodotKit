@@ -56,7 +56,7 @@ def verify_dependencies(expected, package_dir, state):
         raise ValueError("Unexpected engine provider")
 
 
-def verify_log(log):
+def verify_sources(log):
     # A previous binary may have been fetched from cache during resolution.
     # Only the final resolved graph and build must exclude that provider.
     marker = "Resolved source packages:"
@@ -67,6 +67,10 @@ def verify_log(log):
         matches = re.findall(r"^  " + package.name + r": ([^\n]+)", resolved[2], re.M)
         if len(matches) != 1 or Path(matches[0].removesuffix(" @ local")).resolve() != package:
             raise ValueError(f"Unexpected source location for {package.name}")
+
+
+def verify_log(log):
+    verify_sources(log)
     problem = re.search(r"(?im)^.*(?:\b(?:warning|error):|LLVM Profile Error:).*$", log)
     if problem:
         raise ValueError(f"Xcode diagnostic: {problem[0][:320]}")
@@ -102,12 +106,15 @@ def verify_runtime(derived, product, app):
         lists = list(folder.glob(f"{target}/Objects-normal/arm64/{name}.LinkFileList"))
         if len(lists) != 1:
             raise ValueError(f"Expected one {name} link input list, found {len(lists)}")
-        return {Path(entry) for entry in shlex.split(lists[0].read_text())}
+        # Xcode may record /tmp even when the build root is /private/tmp.
+        # Resolve the directory while preserving the required object names.
+        return {p.parent.resolve() / p.name for p in map(Path, shlex.split(lists[0].read_text()))}
 
     host = objects(app.stem + ".build", "*.build", app.stem)
     framework = objects("SwiftGodot.build", "SwiftGodot-product-t.build", "SwiftGodot")
-    required = {product / "SwiftGodot.o", product / "SwiftGodotRuntime.o"}
-    if product / "SwiftGodotKit.o" not in host or not required <= framework:
+    objects_dir = product.resolve()
+    required = {objects_dir / "SwiftGodot.o", objects_dir / "SwiftGodotRuntime.o"}
+    if objects_dir / "SwiftGodotKit.o" not in host or not required <= framework:
         raise ValueError("Missing SwiftGodotKit or source-built bindings in the linker inputs")
 
     relative = "SwiftGodot.framework/SwiftGodot"
@@ -120,13 +127,14 @@ def verify_runtime(derived, product, app):
     for path in re.findall(r"(?m)^ +path (.+) \(offset ", commands):
         # Xcode's Debug link can put the Mac's package output before the
         # bundle. That exact absolute path is unavailable on the iPhone.
-        if (product.name == "Debug-iphoneos" and product.is_absolute()
-                and path == str(product / "PackageFrameworks")):
+        absolute_package = (product.is_absolute() and Path(path).is_absolute()
+                            and Path(path).resolve() == objects_dir / "PackageFrameworks")
+        if product.name == "Debug-iphoneos" and absolute_package:
             continue
         candidate = Path(path.replace("@loader_path", str(app)).replace("@executable_path", str(app))) / relative
         if not candidate.is_file():
             continue
-        if candidate == source and product.name.endswith("-iphonesimulator"):
+        if (absolute_package or candidate == source) and product.name.endswith("-iphonesimulator"):
             return
         if candidate == app / "Frameworks" / relative:
             # Xcode may strip the embedded copy. Its Mach-O UUID must survive.
