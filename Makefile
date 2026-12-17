@@ -57,3 +57,8 @@ verify-clean:
 	@set -eu; work=$$(mktemp -d "$${TMPDIR:-/tmp}/kit-check.XXXXXXXX"); \
 	echo "Fresh SwiftPM and Xcode outputs: $$work"; \
 	KIT_BUILD_ROOT="$$work/ios" SWIFTGODOT_SCRATCH="$$work/bindings" $(MAKE) verify
+
+.PHONY: upstream-status upstream-diff
+upstream-status upstream-diff:
+	@$(PYTHON) -IB scripts/upstream.py $(@:upstream-%=%) $(if $(filter 1,$(LIVE)),--live) $(if $(filter 1,$(JSON)),--json) \
+	    $(if $(GAME_ROOT),--game "$(GAME_ROOT)") $(if $(GODOT_SOURCE),--godot-source "$(GODOT_SOURCE)")
