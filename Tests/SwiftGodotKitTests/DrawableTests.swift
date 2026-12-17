@@ -14,7 +14,33 @@ struct DrawableTests {
         #expect(outside.x == -3 && outside.y == 1234)
     }
 
+    @Test func rejectInvalidOrSubpixelDimensionsBeforeIntegerConversion() {
+        for side: CGFloat in [0, -1, 0.1, 0.75, .nan, .infinity, .greatestFiniteMagnitude] {
+            for size in [CGSize(width: side, height: 700), CGSize(width: 350, height: side)] {
+                let geometry = DrawableGeometry(bounds: CGRect(origin: .zero, size: size), scale: 2)
+                #expect(geometry.size.x == 0 && geometry.size.y == 0)
+            }
+        }
+    }
+
     #if targetEnvironment(simulator)
+    @Test func retainTheLastDrawableUntilTheNextUsableLayout() throws {
+        let app = GodotApp(packFile: "unused.pck")
+        let view = UIGodotAppView(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
+        view.app = app
+        view.startGodotInstance()
+        defer { app.stop() }
+        let layer = try #require(view.renderingLayer)
+        view.layoutSubviews()
+        let original = layer.frame
+        view.bounds = .zero
+        view.layoutSubviews()
+        #expect(layer.frame == original && !original.isEmpty)
+        view.bounds = CGRect(x: 0, y: 0, width: 240, height: 480)
+        view.layoutSubviews()
+        #expect(layer.frame == view.bounds)
+    }
+
     @Test(arguments: [1.0, 0.5, 0.25])
     func layoutAndInputShareTheSameSurface(multiplier: Double) throws {
         let app = GodotApp(packFile: "unused.pck")

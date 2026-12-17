@@ -134,7 +134,8 @@ creating the primary view under `#if targetEnvironment(simulator)`.
 The default is 1. A value of 0.5 halves each drawable dimension while keeping
 the same view bounds and mapping touches to the scaled window. Values outside
 0.25 through 1 fall back to the original scale. The simulator still reports
-the physical screen's scale separately.
+the physical screen's scale separately. Temporary empty or subpixel
+layouts preserve the last usable surface until a valid size arrives.
 
 ## Swift 6 migration notes
 
