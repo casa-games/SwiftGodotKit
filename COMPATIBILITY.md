@@ -1,15 +1,15 @@
 # Godot 4.8 on iOS
 
-This branch supports one embedded engine in an arm64 iPhone app on iOS 27.2.
+This branch supports one embedded engine in an arm64 iPhone app on iOS 27.3.
 It uses the official 4.8 stable editor and engine revision
 `6b1d9928daae3867beddb1110a99468b4b09cf34`. The two Swift packages compile
 in Swift 6 language mode. The only binary dependency is the native engine.
 
 | Owner | Reviewed inputs | How to check them |
 | --- | --- | --- |
-| GodotApple | macOS 27.2 minimum, Xcode 27.2, Apple Swift 6.4.2, macOS and iOS SDKs 27.2, Python 3.15.3, uv 0.13.15 and SCons 4.11.1 | `make doctor` in GodotApple validates the local toolchain. `make verify-artifact` checks each member of both static archives. |
+| GodotApple | macOS 27.3 minimum, Xcode 27.3, Apple Swift 6.4.4, macOS and iOS SDKs 27.3, Python 3.15.3, uv 0.13.16 and SCons 4.11.1 | `make doctor` in GodotApple validates the local toolchain. `make verify-artifact` checks each member of both static archives. |
 | SwiftGodot | SwiftSyntax 604.0.0 and ArgumentParser 1.8.2. DocC also resolves DocC Plugin 1.5.0 and SymbolKit 1.0.0. | Check `Package.resolved` and `Dependencies/DocC.resolved` independently. Run `make verify` and `make build-docs` there. |
-| SwiftGodotKit | XcodeGen 2.49.1, iOS 27.2, a sibling SwiftGodot checkout and the staged engine | Run `make doctor` and `make verify-host` here. The samples compare their package graphs, checkout revisions, compiled binding objects and engine archive with the reviewed inputs. |
+| SwiftGodotKit | XcodeGen 2.49.1, iOS 27.3, a sibling SwiftGodot checkout and the staged engine | Run `make doctor` and `make verify-host` here. The samples compare their package graphs, checkout revisions, compiled binding objects and engine archive with the reviewed inputs. |
 
 The Swift forks retain the original histories of
 [SwiftGodot](https://github.com/migueldeicaza/SwiftGodot/commit/3a4b608044504c86edf1e9d54441cbcd0f883d49)
@@ -71,3 +71,14 @@ require an engine-thread emitter. The host supports a single engine lifetime.
 Extension reloads reuse it. Destroying and recreating the engine in one
 process remains unverified. The shared-runtime shutdown fixture deliberately
 keeps a cached default resource until process exit.
+
+## Modern API verification
+
+Run `make -C ../GodotApple strict-editor` once after changing the native
+toolchain or source. Run `make verify-modern` here for the coordinated
+comparison. SwiftGodot checks the official interface and runs its compiled
+extensions on both the standard editor and the verified `deprecated=no`
+editor. The Kit bridge test repeats on both too. It checks core and scene
+registration, three GDScript-created bridge lifetimes and idempotent teardown
+against both Swift and ClassDB. The iOS tests and unsigned Release builds use
+the normal embedded archives. The strict editor is a macOS test tool only.

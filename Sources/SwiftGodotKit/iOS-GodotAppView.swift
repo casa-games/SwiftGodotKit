@@ -174,20 +174,11 @@ public class UIGodotAppView: UIView {
             return
         }
         if let instance = app.instance {
-            let layerPointer = Unmanaged.passUnretained(renderingLayer).toOpaque()
-            if !didInitializeRenderingLayer {
-                libgodot.libgodot_ios_initialize_rendering_layer(layerPointer)
-                didInitializeRenderingLayer = true
-            }
-            guard let rendererNativeSurface = AppleNativeSurfaceBridge.create(layer: UInt(bitPattern: Unmanaged.passUnretained(renderingLayer).toOpaque())),
-                  DisplayServerAppleEmbeddedBridge.setNativeSurface(rendererNativeSurface) else {
-                Logger.App.error("startGodotInstance: native surface binding failed")
-                return
-            }
-            if !instance.isStarted() {
-                _ = instance.start()
-                app.startPending()
-            }
+            guard app.prepareSurface(
+                for: self,
+                bind: { installSurface(renderingLayer) },
+                start: { instance.isStarted() || instance.start() }
+            ) else { return }
             if displayLink == nil {
                 let displayLink = CADisplayLink(target: self, selector: #selector(iterate))
                 displayLink.add(to: .current, forMode: RunLoop.Mode.default)
@@ -207,6 +198,20 @@ public class UIGodotAppView: UIView {
         } else {
             app.queueStart(self)
         }
+    }
+
+    private func installSurface(_ renderingLayer: CALayer) -> Bool {
+        let layerPointer = Unmanaged.passUnretained(renderingLayer).toOpaque()
+        if !didInitializeRenderingLayer {
+            libgodot.libgodot_ios_initialize_rendering_layer(layerPointer)
+            didInitializeRenderingLayer = true
+        }
+        guard let surface = AppleNativeSurfaceBridge.create(layer: UInt(bitPattern: layerPointer)),
+              DisplayServerAppleEmbeddedBridge.setNativeSurface(surface) else {
+            Logger.App.error("startGodotInstance: native surface binding failed")
+            return false
+        }
+        return true
     }
 
     public override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {

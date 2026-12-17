@@ -3,10 +3,10 @@ export PATH := /opt/homebrew/bin:$(CURDIR)/../SwiftGodot/.build/tools:$(PATH)
 export GODOT_BIN ?= $(or $(wildcard $(CURDIR)/../SwiftGodot/.build/tools/godot),$(shell command -v godot),/Applications/Godot.app/Contents/MacOS/Godot)
 export JOBS ?= 4
 PYTHON = python3.15
-.PHONY: help doctor inventory outdated update report test stage verify verify-clean verify-host probe-metal
+.PHONY: help doctor inventory outdated update report test stage verify verify-modern verify-clean verify-host verify-bridge probe-metal
 
 help:
-	@echo 'doctor  inventory  outdated  update  report  test  stage  probe-metal  verify-host  verify  verify-clean'
+	@echo 'doctor  inventory  outdated  update  report  test  stage  probe-metal  verify-bridge  verify-host  verify  verify-modern  verify-clean'
 
 doctor:
 	$(MAKE) -C ../GodotApple doctor
@@ -28,18 +28,28 @@ probe-metal:
 	$(MAKE) -C ../GodotApple probe-metal
 	scripts/probe-metal
 
+verify-bridge:
+	scripts/test-bridge
+
 verify-host: test
 	scripts/stage-runtime.sh --check
 	scripts/check-ios.sh
 	Examples/AppleHost/verify.sh
 	$(MAKE) -C Samples/AxolotlDemo build-ios-simulator
 
-verify: doctor
+# The coordinated release lane exercises identical bindings on both editors.
+# The mobile archives remain the normal GodotApple build.
+verify verify-modern: doctor
 	$(MAKE) -C ../GodotApple test
 	$(MAKE) -C ../GodotApple verify
 	$(MAKE) -C ../GodotApple test-abi GODOT_BIN="$(GODOT_BIN)"
-	$(MAKE) -C ../SwiftGodot verify
+	$(MAKE) -C ../SwiftGodot $@
 	$(MAKE) -C ../SwiftGodot build-docs
+	$(MAKE) verify-bridge
+	@if [ "$@" = verify-modern ]; then \
+	    strict=$$($(MAKE) --no-print-directory -s -C ../GodotApple strict-path) && \
+	    $(MAKE) verify-bridge GODOT_BIN="$$strict"; \
+	fi
 	$(MAKE) verify-host
 
 # Always use a new directory. Never erase a developer's DerivedData.

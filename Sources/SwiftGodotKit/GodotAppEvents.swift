@@ -14,6 +14,7 @@ public struct GodotStartupFailureEvent: Sendable {
         case projectFileMissing
         case sceneMissing
         case instanceCreationFailed
+        case engineStartFailed
     }
 
     public let reason: Reason

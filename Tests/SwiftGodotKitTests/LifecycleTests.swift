@@ -1,9 +1,91 @@
+import CoreGraphics
 import Foundation
 import Testing
 @testable import SwiftGodotKit
 
 @MainActor
 struct LifecycleTests {
+    @Test func engineStartDefersReentrantSurfaceBinding() {
+        let app = GodotApp(packFile: "fixture.pck")
+        let first = UIGodotAppView(frame: .zero)
+        let second = UIGodotAppView(frame: .zero)
+        var calls: [String] = []
+        func reenter(_ view: UIGodotAppView) {
+            let ready = app.prepareSurface(for: view, bind: {
+                calls.append("nested bind")
+                return true
+            }, start: {
+                calls.append("nested start")
+                return true
+            })
+            #expect(!ready)
+        }
+        let ready = app.prepareSurface(for: first, bind: {
+            calls.append("bind")
+            reenter(first)
+            return true
+        }, start: {
+            calls.append("start")
+            reenter(second)
+            return true
+        })
+        #expect(ready)
+        let rebound = app.prepareSurface(for: second, bind: {
+            calls.append("rebind")
+            return true
+        }, start: {
+            calls.append("second start")
+            return true
+        })
+        #expect(rebound)
+        #expect(calls == ["bind", "start", "rebind"])
+    }
+
+    @Test func failedBindingCanRetryButFailedNativeStartupCannot() {
+        let app = GodotApp(packFile: "fixture.pck")
+        let view = UIGodotAppView(frame: .zero)
+        var failures: [GodotStartupFailureEvent.Reason] = []
+        app.registerEventHandler { event in
+            if case .startupFailure(let failure) = event { failures.append(failure.reason) }
+        }
+        var binds = 0
+        var starts = 0
+        for _ in 0..<3 {
+            let ready = app.prepareSurface(for: view, bind: {
+                binds += 1
+                return binds > 1
+            }, start: {
+                starts += 1
+                return false
+            })
+            #expect(!ready)
+        }
+        #expect(!app.start())
+        #expect(binds == 2)
+        #expect(starts == 1)
+        #expect(failures == [.engineStartFailed])
+    }
+
+    @Test func stopDuringSurfaceStartupNeverSchedulesFrames() {
+        for stopDuringBind in [true, false] {
+            let app = GodotApp(packFile: "fixture.pck")
+            let view = UIGodotAppView(frame: .zero)
+            var starts = 0
+            app.performEngineCall {
+                let ready = app.prepareSurface(for: view, bind: {
+                    if stopDuringBind { app.stop() }
+                    return true
+                }, start: {
+                    starts += 1
+                    app.stop()
+                    return true
+                })
+                #expect(!ready)
+            }
+            #expect(starts == (stopDuringBind ? 0 : 1))
+        }
+    }
+
     @Test func startupFailureCannotRecursivelyLaunch() {
         let app = GodotApp(packFile: "absent.pck")
         var failures = 0

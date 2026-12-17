@@ -62,11 +62,14 @@ extension GodotInstance {
                     initHook: { level in
                         MainActor.assumeIsolated {
                             initHookCb?(level)
-                            if level == .scene { register(type: SwiftGodotHostBridge.self) }
+                            SwiftGodotHostBridge.initialize(at: level)
                         }
                     },
                     deInitHook: { level in
-                        MainActor.assumeIsolated { deinitHookCb?(level) }
+                        MainActor.assumeIsolated {
+                            deinitHookCb?(level)
+                            SwiftGodotHostBridge.deinitialize(at: level)
+                        }
                     },
                     minimumInitializationLevel: .core
                 )

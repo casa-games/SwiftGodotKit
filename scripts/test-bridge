@@ -1,0 +1,30 @@
+#!/bin/bash
+# Run against the host bindings just built by SwiftGodot's verification suite.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+bindings=$(cd ../SwiftGodot && pwd -P)
+bin=$(swift build --package-path "$bindings" --scratch-path "${SWIFTGODOT_SCRATCH:-$bindings/.build}" --show-bin-path)
+if [[ ! -f "$bin/libSwiftGodot.dylib" ]]; then
+    echo "Run make verify in SwiftGodot first." >&2
+    exit 1
+fi
+out=$(mktemp -d "${TMPDIR:-/tmp}/kit-bridge.XXXXXXXX")
+trap 'rm -rf "$out"' EXIT
+mkdir "$out/.godot" "$out/user"
+cp "$bindings"/Tests/NativeOwnership/{Probe.gdextension,project.godot} "$out/"
+cp Tests/Bridge/{main.tscn,BridgeLifecycle.gd} "$out/"
+cp "$bin/libSwiftGodot.dylib" "$out/"
+echo 'res://Probe.gdextension' > "$out/.godot/extension_list.cfg"
+swiftc -swift-version 6 -warnings-as-errors -parse-as-library -I "$bin" \
+    -I "$bindings/Sources/GDExtension/include" -L "$out" -lSwiftGodot \
+    -Xlinker -rpath -Xlinker '@loader_path' \
+    -load-plugin-executable "$bin/SwiftGodotMacroLibrary#SwiftGodotMacroLibrary" \
+    -emit-library -module-name Probe Tests/Bridge/BridgeLifecycle.swift \
+    Sources/SwiftGodotKit/{GodotHostBridge,GodotRouting}.swift -o "$out/libProbe.dylib"
+HOME="$out/user" CFFIXED_USER_HOME="$out/user" "$GODOT_BIN" --headless --path "$out" \
+    --quit-after 3 2>&1 | tee "$out/bridge.log"
+grep -Fq 'core registration removed' "$out/bridge.log"
+grep -Fq 'bridge registered in both registries' "$out/bridge.log"
+grep -Fq 'three native bridge lifetimes completed' "$out/bridge.log"
+grep -Fq 'duplicate bridge cleanup safe in both registries' "$out/bridge.log"
+if grep -E 'WARNING:|ERROR:|SCRIPT ERROR:|still registered' "$out/bridge.log"; then exit 1; fi
