@@ -105,7 +105,7 @@ public class UIGodotAppView: UIView {
         let initial = window?.windowScene?.screen.bounds.size ?? bounds.size
         let size = max(1, initial.width, initial.height)
         renderingLayer.frame.size = CGSize(width: size, height: size)
-        renderingLayer.contentsScale = self.contentScaleFactor
+        renderingLayer.contentsScale = drawableScale
         
         layer.addSublayer(renderingLayer)
         self.renderingLayer = renderingLayer
@@ -122,12 +122,23 @@ public class UIGodotAppView: UIView {
         }
     }
     
+    var drawableScale: CGFloat {
+        #if targetEnvironment(simulator)
+        if let scale = app?.simulatorRenderScale, (0.25...1).contains(scale) {
+            return contentScaleFactor * scale
+        }
+        #endif
+        return contentScaleFactor
+    }
+
     func resizeWindow() {
         guard app?.instance != nil, let embedded else { return }
-        
+
+        // Use the scale captured at layer creation, as all touch paths do.
+        let scale = renderingLayer?.contentsScale ?? contentScaleFactor
         DisplayServerAppleEmbeddedBridge.resizeWindow(
             embedded,
-            size: Vector2i(x: Int32(self.bounds.size.width * self.contentScaleFactor), y: Int32(self.bounds.size.height * self.contentScaleFactor)),
+            size: Vector2i(x: Int32(bounds.width * scale), y: Int32(bounds.height * scale)),
             id: Int32(DisplayServer.mainWindowId)
         )
     }
@@ -369,19 +380,22 @@ public class UIGodotAppView: UIView {
     }
 
     @objc
-    func iterate() {
+    func iterate(_ link: CADisplayLink) {
         guard let app, !app.isPaused, app.isDrawing else { return }
         app.performEngineCall {
             guard let instance = app.instance, instance.isStarted() else { return }
-            if let renderingLayer {
-                let layerPointer = Unmanaged.passUnretained(renderingLayer).toOpaque()
-                libgodot.libgodot_ios_start_rendering_layer(layerPointer)
+            let layer = renderingLayer
+            app.runFrame(link, beginRendering: {
+                if let layer {
+                    libgodot.libgodot_ios_start_rendering_layer(Unmanaged.passUnretained(layer).toOpaque())
+                }
+            }, iteration: {
                 _ = instance.iteration()
-                libgodot.libgodot_ios_stop_rendering_layer(layerPointer)
-            } else {
-                _ = instance.iteration()
-            }
-            app.pollBridgeAndReadiness()
+            }, endRendering: {
+                if let layer {
+                    libgodot.libgodot_ios_stop_rendering_layer(Unmanaged.passUnretained(layer).toOpaque())
+                }
+            }, bridge: app.pollBridgeAndReadiness)
         }
     }
 }

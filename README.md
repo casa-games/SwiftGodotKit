@@ -104,6 +104,34 @@ the attached window supplies bounds. Programmatic secondary windows, engine
 restart in the same process and deployment to other Apple platforms need
 separate integration testing.
 
+## Measure startup and frame cost
+
+Set `game.onStartupTiming` and `game.onFrameTiming` before starting the
+engine. Both default to `nil` and run synchronously on the main actor.
+Store samples in a bounded buffer and process them after the run. A slow
+callback delays the next tick. Calling `stop()` clears both callbacks.
+
+- Startup reports source validation and argument preparation, native instance
+  creation, initial surface binding and engine startup. A failed attempt can
+  end after any phase. Use the startup failure event for the reason.
+- Each iOS frame sample covers the rendering layer's start, Godot iteration,
+  the layer's stop and the host bridge poll. The first sample marks the first
+  executed tick. A paused or skipped tick emits nothing.
+- Times are in Core Animation seconds. `timestamp` and `targetTimestamp`
+  come directly from the display link. `startTime` and `endTime` delimit
+  host work. Durations ending in `MS` are milliseconds. Thread CPU time
+  excludes time blocked and work on other threads. A gap between elapsed and
+  CPU time can have multiple causes. On the simulator the OpenGL ES present
+  call occurs inside `endRenderingMS`. Metal can wait inside `iterationMS`.
+  These timings cannot confirm GPU completion or display presentation.
+
+To compare simulator rendering costs, set `game.simulatorRenderScale` before
+creating the primary view under `#if targetEnvironment(simulator)`.
+The default is 1. A value of 0.5 halves each drawable dimension while keeping
+the same view bounds and mapping touches to the scaled window. Values outside
+0.25 through 1 fall back to the original scale. The simulator still reports
+the physical screen's scale separately.
+
 ## Swift 6 migration notes
 
 - `GodotApp`, `GodotAppViewHandle`, callbacks and native surface handling
