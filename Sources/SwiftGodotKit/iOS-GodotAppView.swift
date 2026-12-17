@@ -74,8 +74,17 @@ struct DrawableGeometry {
     let bounds: CGRect
     let scale: CGFloat
 
+    // A view can briefly lose its bounds while attaching or moving. Passing
+    // a zero-sized window to canvas stretch can produce a nonfinite viewport.
     var size: Vector2i {
-        Vector2i(x: Int32(bounds.width * scale), y: Int32(bounds.height * scale))
+        let width = bounds.size.width * scale
+        let height = bounds.size.height * scale
+        let range = CGFloat(1)...CGFloat(Int32.max)
+        // The embedded server also reads integer points from CALayer.
+        guard bounds.origin.x.isFinite, bounds.origin.y.isFinite, scale > 0,
+              bounds.size.width >= 1, bounds.size.height >= 1,
+              range.contains(width), range.contains(height) else { return .zero }
+        return Vector2i(x: Int32(width), y: Int32(height))
     }
 
     func pixel(_ point: CGPoint) -> Vector2i {
@@ -161,14 +170,19 @@ public class UIGodotAppView: UIView {
 
     func resizeWindow() {
         guard app?.instance != nil, let embedded else { return }
+        let pixels = drawable.size
+        guard pixels.x > 0, pixels.y > 0 else { return }
         DisplayServerAppleEmbeddedBridge.resizeWindow(
             embedded,
-            size: drawable.size,
+            size: pixels,
             id: Int32(DisplayServer.mainWindowId)
         )
     }
 
     public override func layoutSubviews() {
+        defer { super.layoutSubviews() }
+        let target = DrawableGeometry(bounds: bounds, scale: drawableScale)
+        guard target.size.x > 0 else { return }
         if let renderingLayer {
             if renderingLayer.contentsScale != drawableScale {
                 renderingLayer.contentsScale = drawableScale
@@ -193,9 +207,8 @@ public class UIGodotAppView: UIView {
                 }
             }
         }
-        super.layoutSubviews()
     }
-    
+
     func startGodotInstance() {
         syncCallbackRegistration()
         guard let app else {
