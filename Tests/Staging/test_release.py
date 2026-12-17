@@ -46,6 +46,14 @@ class StackReleaseTests(TestCase):
             self.assertEqual(release.snapshot(clone), self.pins)
             self.assertFalse((clone / "Example/product").exists())
 
+    def test_clean_environment_keeps_editor_and_jobs_but_drops_developer_overrides(self):
+        overrides = dict(GENERATE_DOCS="1", DOCS_OUTPUT="old", GAME_ROOT="old", SIMULATOR_ID="old",
+                         KIT_BUILD_ROOT="old", SWIFTGODOT_SCRATCH="old", MAKEFLAGS="-n",
+                         GODOT_BIN="editor", JOBS="3")
+        with patch.dict(release.os.environ, overrides, clear=True):
+            self.assertEqual(release.build_environment(self.root),
+                             dict(GODOT_BIN="editor", JOBS="3", KIT_BUILD_ROOT=str(self.root / "xcode")))
+
     def test_public_main_must_match(self):
         with self.assertRaisesRegex(ValueError, "main differs"):
             release.checkout(self.root, self.root / "check", {"Example": "a" * 40}, True)

@@ -71,17 +71,22 @@ def lane(root, name, env):
     return seconds
 
 
+def build_environment(root):
+    env = os.environ.copy()
+    for key in ("MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "SWIFTGODOT_SCRATCH", "SIMULATOR_ID",
+                "GENERATE_DOCS", "DOCS_OUTPUT", "GAME_ROOT", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(key, None)
+    env["KIT_BUILD_ROOT"] = str(root / "xcode")
+    return env
+
+
 def verify_clean(live):
     start = time.monotonic()
     commits = snapshot(STACK)
     root = Path(tempfile.mkdtemp(prefix="casa-stack-")).resolve()
     print(f"Fresh stack and logs · {root}", flush=True)
     checkout(STACK, root, commits, live)
-    env = os.environ.copy()
-    for key in ("MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "SWIFTGODOT_SCRATCH", "SIMULATOR_ID",
-                "DOCS_OUTPUT", "GAME_ROOT", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
-        env.pop(key, None)
-    env["KIT_BUILD_ROOT"] = str(root / "xcode")
+    env = build_environment(root)
     # Build the two independent inputs together. Only the host needs both.
     with ThreadPoolExecutor(max_workers=2) as pool:
         tasks = {key: pool.submit(lane, root, key, env) for key in ("engine", "bindings")}
