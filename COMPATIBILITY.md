@@ -16,7 +16,7 @@ The Swift forks retain the original histories of
 and [SwiftGodotKit](https://github.com/migueldeicaza/SwiftGodotKit/commit/b361ea0bc752dfe3dc596c8c6d906750631aba4f).
 The bindings adapt selected ideas from
 [Cafecito Games](https://github.com/cafecito-games/SwiftGodot/commit/c12e61bd58b7f15bd462ad7966ddd7a3e85de788).
-GodotApple keeps a small patch and builds from a checksum-pinned engine archive.
+GodotApple maintains a small set of patches and builds from a checksum-pinned engine archive.
 
 The macOS minimum applies to the build host and both SwiftGodot package
 manifests. The iOS deployment target and SDK pins are independent. A macOS
@@ -50,7 +50,7 @@ The consumer stays outside the public package graph.
    own origin hash. Regenerate both sample projects and any consuming app.
    Commit the input changes in dependency order. Keep a record of the previous
    revisions and engine digest to reproduce the last working combination.
-5. Run `make verify-clean` and repeat with warm caches. Verify the consuming
+5. Run `make verify-stack` and follow the [clean release checks](RELEASING.md). Verify the consuming
    app independently with a fresh resource export, simulator journeys and an
    unsigned Release link. Record the tested Git revisions in the consumer.
    If a group fails, hold that group at the last passing versions while
