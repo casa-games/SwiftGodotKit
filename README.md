@@ -179,6 +179,10 @@ the staged copy, runs the paired GLES Simulator probe and binding suites,
 and then exercises class identity, method lifetime, bridge round trips,
 signals, memory and math on both editors. The harness records input commits,
 individual logs, durations and pass/fail in a new `build/runtime-reviews`
-directory each time. A changed revision invalidates the review. Set
+directory each time. The probes and their JSON summaries live
+beside the receipt under `probes` and `probes/strict`. A changed revision
+invalidates the review. Pass `GAME_ROOT=/absolute/path/to/game` to also verify
+the consumer's package and native lock before and after all checks. Leave it
+unset to review a candidate before updating an app lock. Set
 `SWIFTGODOT_SCRATCH` to an absolute path for a separate binding build.
 The app's release checks, physical phone runs and upstream PRs remain separate.

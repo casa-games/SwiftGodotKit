@@ -24,6 +24,17 @@ def revisions():
     return result
 
 
+def verify_consumer(game, checkouts):
+    """Review a named lock only when called from a consumer."""
+    lock = json.loads((Path(game) / "tools/godot/engine.lock.json").read_text())
+    config = json.loads((ENGINE / "config/godot.json").read_text())
+    native = {field: config[field] for field in ("version", "revision")}
+    if lock.get("repositories") != checkouts or lock.get("godot") != native:
+        raise ValueError("Runtime revisions differ from the consumer lock. "
+                         "Review unpinned work directly from SwiftGodotKit.")
+    return native
+
+
 def run(folder, env, name, cwd, *command):
     print(name, flush=True)
     with (folder / (name + ".log")).open("w") as log:
@@ -33,8 +44,11 @@ def run(folder, env, name, cwd, *command):
 def review(folder):
     env = os.environ.copy()
     env.pop("SWIFTGODOT_TEST_FILTER", None)
-    initial = revisions()
-    report = dict(revisions=initial, passed=False, steps=[])
+    scratch = Path(env.get("SWIFTGODOT_SCRATCH", SG / ".build")).resolve()
+    env["SWIFTGODOT_SCRATCH"] = str(scratch)
+    env["SWIFTGODOT_PROBE_ROOT"] = str(folder / "probes")
+    game = env.get("GAME_ROOT")
+    report = dict(passed=False, steps=[])
     def step(name, cwd, *command):
         started = time.monotonic()
         result = dict(name=name, passed=False)
@@ -45,6 +59,10 @@ def review(folder):
         finally:
             result["seconds"] = round(time.monotonic() - started, 3)
     try:
+        initial = revisions()
+        report["revisions"] = initial
+        if game:
+            report["native"] = verify_consumer(game, initial)
         step("staging", ROOT, "make", "test")
         step("verify-engine", ENGINE, "make", "verify")
         step("host", ROOT, "scripts/stage-runtime.sh", "--check")
@@ -54,17 +72,21 @@ def review(folder):
              "-s", "scripts/review")
         strict = subprocess.check_output(["make", "--no-print-directory", "-s", "strict-path"],
                                          cwd=ENGINE, env=env, text=True).strip()
-        scratch = Path(env.get("SWIFTGODOT_SCRATCH", SG / ".build")).resolve()
         for lane, editor in (("official", env["GODOT_BIN"]), ("strict", strict)):
             env["GODOT_BIN"] = editor
             step(lane + "-bridge", ROOT, "scripts/test-bridge")
             step(lane + "-isolation", SG, "scripts/test-runtime-diagnostics",
                  "--bin-path", scratch / "debug", "--output-dir", folder / lane,
                  "RegistrationIdentityTests", "MethodRegistrationTests", "MemoryLeakTests",
-                 "BuiltinMathParityTests", "GodotMainActorTests")
+                 "BuiltinMathParityTests", "GodotMainActorTests", "SignalAwaiterTests")
         if revisions() != initial:
             raise ValueError("Source revisions changed during the review")
+        if game:
+            verify_consumer(game, initial)
         report["passed"] = True
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        report["error"] = str(error)
+        raise
     finally:
         (folder / "review.json").write_text(json.dumps(report, indent=2) + "\n")
 

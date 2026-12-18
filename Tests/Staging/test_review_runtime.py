@@ -12,7 +12,7 @@ class RuntimeReviewTests(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(TemporaryDirectory()))
         self.run_step = self.enterContext(patch.object(review, "run"))
-        self.enterContext(patch.dict(review.os.environ, GODOT_BIN="official"))
+        self.enterContext(patch.dict(review.os.environ, GODOT_BIN="official", GAME_ROOT=""))
         self.enterContext(patch.object(subprocess, "check_output", return_value="strict\n"))
         self.revisions = self.enterContext(patch.object(review, "revisions", return_value={"Kit": "a"}))
 
@@ -41,3 +41,38 @@ class RuntimeReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "revisions changed"):
             review.review(self.folder)
         self.assertFalse(self.receipt()["passed"])
+
+
+    def test_dirty_checkout_writes_failed_receipt(self):
+        self.revisions.side_effect = ValueError("dirty")
+        with self.assertRaisesRegex(ValueError, "dirty"):
+            review.review(self.folder)
+        self.assertFalse(self.receipt()["passed"])
+        self.assertEqual(self.receipt()["error"], "dirty")
+        self.run_step.assert_not_called()
+
+    def test_lock_is_verified_before_and_after_review(self):
+        lock = self.folder / "tools/godot/engine.lock.json"
+        lock.parent.mkdir(parents=True)
+        config = self.folder / "config/godot.json"
+        config.parent.mkdir()
+        native = {"version": "4.8-stable", "revision": "abc"}
+        config.write_text(json.dumps(dict(native, sha256="ignored")))
+        def write(repo="a", **fields):
+            lock.write_text(json.dumps(dict(repositories={"Kit": repo}, godot=dict(native, **fields))))
+        with patch.dict(review.os.environ, GAME_ROOT=str(self.folder)), patch.object(review, "ENGINE", self.folder):
+            for mismatch in (dict(repo="b"), dict(version="4.9"), dict(revision="xyz")):
+                write(**mismatch)
+                with self.assertRaisesRegex(ValueError, "consumer lock"):
+                    review.review(self.folder)
+                self.assertFalse(self.receipt()["passed"])
+                self.run_step.assert_not_called()
+            write()
+            review.review(self.folder)
+            self.assertEqual(self.receipt()["native"], native)
+            self.assertEqual(self.run_step.call_args.args[1]["SWIFTGODOT_PROBE_ROOT"],
+                             str(self.folder / "probes"))
+            self.run_step.side_effect = lambda *_: write(repo="b")
+            with self.assertRaisesRegex(ValueError, "consumer lock"):
+                review.review(self.folder)
+            self.assertFalse(self.receipt()["passed"])

@@ -6,7 +6,7 @@ PYTHON = python3.15
 .PHONY: help doctor inventory outdated update report test stage verify verify-modern verify-clean verify-stack release-check verify-host verify-bridge probe-metal
 
 help:
-	@echo 'doctor  inventory  outdated  update  report  test  stage  probe-metal  verify-bridge  verify-host  verify  verify-modern  verify-stack  verify-clean  release-check  upstream-status  upstream-diff'
+	@echo 'doctor  inventory  outdated  update  report  test  stage  probe-metal  verify-bridge  review-runtime  verify-host  verify  verify-modern  verify-stack  verify-clean  release-check  upstream-status  upstream-diff'
 
 doctor:
 	$(MAKE) -C ../GodotApple doctor
