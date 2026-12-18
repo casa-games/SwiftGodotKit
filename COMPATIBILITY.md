@@ -1,9 +1,12 @@
-# Godot 4.8 on iOS
+# Godot 4.9 development builds on iOS
 
 This branch supports one embedded engine in an arm64 iPhone app on iOS 27.3.
-It uses the official 4.8 stable editor and engine revision
-`6b1d9928daae3867beddb1110a99468b4b09cf34`. The two Swift packages compile
-in Swift 6 language mode. The only binary dependency is the native engine.
+GodotApple pins the editor and both native slices to the same source. The
+current 4.9-dev revision is `a34b590051552926cac00d93e03d76b5a5b2dba8`.
+Its upstream parent is `a7f39f70ebe0a8a03018e136473c2d10f0d344a7`.
+The fork initializes unavailable native GLES GPU timestamps to zero.
+The expected editor reports `4.9.dev.custom_build.a34b59005`.
+Both Swift packages compile in Swift 6 language mode.
 
 | Owner | Reviewed inputs | How to check them |
 | --- | --- | --- |
@@ -32,7 +35,9 @@ that declares tool versions in `tools/toolchain.py` and `tools/requirements.txt`
 The consumer stays outside the public package graph.
 
 1. Run `make inventory` offline. Before each change, run `make outdated` to
-   compare the selected versions with stable releases. Include build tools,
+   compare the recorded upstream engine parent with Godot master and
+   the other selected versions with stable releases. A changed master tip
+   calls for a source review. The command leaves pins untouched. Include build tools,
    documentation dependencies and pinned GitHub actions. Missing or older
    upstream data blocks preparation. Retry a failed feed before updating.
 2. Run `make update` to repeat discovery, try new direct SwiftPM constraints
@@ -44,7 +49,9 @@ The consumer stays outside the public package graph.
    hand. Keep the editor, engine archive, headers and API export together.
    A Swift.org toolchain release can precede Apple's compiler. An iOS patch can
    precede an SDK. Check Xcode and the actual deployment targets independently.
-   Rebuild both native slices on any toolchain or engine change. Run `make stage`.
+   Run `make -C ../GodotApple editor` and `make runtime` after a change.
+   Regenerate SwiftGodot’s API and header from that editor when changing
+   the source revision. Verify the exports with `make doctor`.
 4. Adopt the reviewed Swift manifest and locks in SwiftGodot. Resolve each
    consumer against those exact package revisions and retain each resolver's
    own origin hash. Regenerate both sample projects and any consuming app.
@@ -61,7 +68,7 @@ The consumer stays outside the public package graph.
 The package and Signal exercise the simulator's Compatibility renderer.
 `make probe-metal` compiles selected iPhone engine files with OpenGL disabled
 and runs an independent Metal buffer write on a disposable simulator. A
-successful readback tests the simulator's Metal API. Godot 4.8 still selects
+successful readback tests the simulator's Metal API. The simulator slice selects
 OpenGL ES there. Metal presentation, audio interruptions, real touch and
 backgrounding on iPhone need separate hardware testing.
 
@@ -76,7 +83,7 @@ keeps a cached default resource until process exit.
 
 Run `make -C ../GodotApple strict-editor` once after changing the native
 toolchain or source. Run `make verify-modern` here for the coordinated
-comparison. SwiftGodot checks the official interface and runs its compiled
+comparison. SwiftGodot checks the pinned interface and runs its compiled
 extensions on both the standard editor and the verified `deprecated=no`
 editor. The iOS tests and unsigned Release builds use the normal embedded
 archives. The strict editor is a macOS test tool only.

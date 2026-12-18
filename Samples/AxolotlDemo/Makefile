@@ -1,4 +1,4 @@
-export PATH := $(CURDIR)/../../../SwiftGodot/.build/tools:$(PATH)
+export PATH := /opt/homebrew/bin:$(PATH)
 .PHONY: all pck project build-ios-simulator
 all: project
 
@@ -21,3 +21,4 @@ build-ios-simulator: project
 	python3.15 -IB ../../scripts/check_graph.py --derived-data "$$root" --log "$$root/simulator.log" \
 	  --lock "$$lock" --product-dir "$$root/Build/Products/Debug-iphonesimulator" --slice ios-arm64-simulator \
 	  --app "$$root/Build/Products/Debug-iphonesimulator/AxolotlDemo.app"
+	python3.15 -IB ../../scripts/runtime_product.py Resources/main.pck --app "$$(../../scripts/build-root)/Axolotl/Build/Products/Debug-iphonesimulator/AxolotlDemo.app"

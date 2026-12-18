@@ -1,14 +1,17 @@
 .DEFAULT_GOAL := help
-export PATH := /opt/homebrew/bin:$(CURDIR)/../SwiftGodot/.build/tools:$(PATH)
-export GODOT_BIN ?= $(or $(wildcard $(CURDIR)/../SwiftGodot/.build/tools/godot),$(shell command -v godot),/Applications/Godot.app/Contents/MacOS/Godot)
-export JOBS ?= 4
+export PATH := /opt/homebrew/bin:$(PATH)
 PYTHON = python3.15
-.PHONY: help doctor inventory outdated update report test stage verify verify-modern verify-clean verify-stack release-check verify-host verify-bridge probe-metal
+ifndef GODOT_BIN
+export GODOT_BIN := $(shell PATH="/opt/homebrew/bin:$$PATH" $(PYTHON) -IB ../GodotApple/scripts/editor.py path)
+endif
+export JOBS ?= 4
+.PHONY: help doctor inventory outdated update report test runtime stage verify verify-modern verify-clean verify-stack release-check verify-host verify-bridge probe-metal
 
 help:
-	@echo 'doctor  inventory  outdated  update  report  test  stage  probe-metal  verify-bridge  review-runtime  verify-host  verify  verify-modern  verify-stack  verify-clean  release-check  upstream-status  upstream-diff'
+	@echo 'doctor  inventory  outdated  update  report  test  runtime  stage  probe-metal  verify-bridge  review-runtime  verify-host  verify  verify-modern  verify-stack  verify-clean  release-check  upstream-status  upstream-diff'
 
 doctor:
+	$(PYTHON) -IB ../GodotApple/scripts/editor.py verify
 	$(MAKE) -C ../GodotApple doctor
 	$(MAKE) -C ../SwiftGodot toolchain
 	$(PYTHON) -IB scripts/maintenance.py doctor
@@ -19,6 +22,11 @@ inventory outdated update report:
 
 test:
 	$(PYTHON) -EBs -m unittest discover -s Tests/Staging -v
+
+# GodotApple validates its keyed artifact before returning on a cache hit.
+runtime:
+	$(MAKE) -C ../GodotApple build
+	scripts/stage-runtime.sh
 
 stage:
 	$(MAKE) -C ../GodotApple verify-artifact
@@ -65,8 +73,8 @@ verify verify-modern: doctor
 
 # Keep the normal lane incremental. The release proof must start with fresh sources.
 verify-stack:
-	$(MAKE) -C ../GodotApple build
-	$(MAKE) stage
+	$(MAKE) -C ../GodotApple editor
+	$(MAKE) runtime
 	$(MAKE) verify
 
 verify-clean:

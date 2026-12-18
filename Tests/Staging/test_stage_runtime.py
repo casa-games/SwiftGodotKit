@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from scripts.stage_runtime import NATIVE, ROOT, SLICES, ENGINE, FRAMEWORK, digest, stage
+from scripts.stage_runtime import NATIVE, ROOT, SLICES, ENGINE, GODOT, FRAMEWORK, digest, stage
 
 
 class StageRuntimeTests(unittest.TestCase):
@@ -32,7 +32,7 @@ class StageRuntimeTests(unittest.TestCase):
     def write_receipt(self, revision):
         files = {str(path.relative_to(self.source)): digest(path)
                  for path in self.source.rglob("*") if path.is_file()}
-        self.receipt.write_text(json.dumps({"inputs": {"godot": {"revision": revision}, "apple": self.apple}, "files": files}))
+        self.receipt.write_text(json.dumps({"inputs": {"godot": dict(GODOT, revision=revision), "apple": self.apple}, "files": files}))
 
     def test_success(self):
         stage(self.source, self.target)
@@ -90,3 +90,46 @@ class StageRuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differ"):
             stage(self.source, self.target, check=True)
         self.assertEqual((self.target / "Info.plist").read_text(), "drift")
+
+    def test_reuse_preserves_xcode_inputs_and_isolated_copy(self):
+        self.assertEqual(stage(self.source, self.target), "Staged")
+        relative = SLICES[0] + "/libgodotkit.a"
+        lib = self.target / relative
+        self.assertFalse(lib.samefile(self.source / relative))
+        before = lib.stat()
+        self.assertEqual(stage(self.source, self.target), "Reused")
+        self.assertEqual((before.st_ino, before.st_mtime_ns), (lib.stat().st_ino, lib.stat().st_mtime_ns))
+        lib.write_text("stale")
+        self.assertNotEqual((self.source / relative).read_text(), "stale")
+        self.assertEqual(stage(self.source, self.target), "Staged")
+        self.assertEqual(lib.read_text(), relative)
+
+    def test_reuse_cannot_hide_producer_drift(self):
+        stage(self.source, self.target)
+        (self.source / "Info.plist").write_text("tampered")
+        with self.assertRaisesRegex(ValueError, "differ"):
+            stage(self.source, self.target)
+        self.assertEqual((self.target / "Info.plist").read_text(), "Info.plist")
+
+    def test_changed_source_with_same_revision_rejected(self):
+        data = json.loads(self.receipt.read_text())
+        data["inputs"]["godot"]["sha256"] = "0" * 64
+        self.receipt.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "source configuration"):
+            stage(self.source, self.target)
+        self.assertTrue((self.target / "existing").exists())
+
+    def test_cannot_stage_in_place_or_share_writable_files(self):
+        with self.assertRaisesRegex(ValueError, "separate"):
+            stage(self.source, self.source)
+        stage(self.source, self.target)
+        file = self.target / "Info.plist"
+        file.unlink()
+        file.hardlink_to(self.source / "Info.plist")
+        with self.assertRaisesRegex(ValueError, "hard link"):
+            stage(self.source, self.target, check=True)
+        with self.assertRaisesRegex(ValueError, "hard link"):
+            stage(self.source, self.target)
+        file.unlink()
+        self.assertEqual(stage(self.source, self.target), "Staged")
+        self.assertFalse(file.samefile(self.source / "Info.plist"))

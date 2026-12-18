@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -84,6 +85,20 @@ def build_environment(root):
     return env
 
 
+def prepare_editor(source, root, env):
+    """Reuse the verified external tool without bringing old iOS products into a clean build."""
+    command = [sys.executable, "-IB", "scripts/editor.py", "verify"]
+    host = source / "GodotApple"
+    clean = root / "GodotApple"
+    editor = subprocess.check_output(command, cwd=host, env=env, text=True).strip()
+    env["GODOT_BIN"] = editor
+    pin = json.loads((clean / "config/godot.json").read_text())
+    receipt = Path("build/editors") / revision(pin["revision"]) / "editor.json"
+    (clean / receipt).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(host / receipt, clean / receipt)
+    subprocess.run(command, cwd=clean, env=env, check=True)
+
+
 def run_phases(root, env):
     # Independent Xcode schemes have separate output roots and disposable simulators.
     # Never launch a host build before the staged runtime and bridge checks pass.
@@ -106,6 +121,7 @@ def verify_clean(live):
     print(f"Fresh stack and logs · {root}", flush=True)
     checkout(STACK, root, commits, live)
     env = build_environment(root)
+    prepare_editor(STACK, root, env)
     times = run_phases(root, env)
     if snapshot(root) != commits or snapshot(STACK) != commits:
         raise ValueError("Checkout changed during verification")

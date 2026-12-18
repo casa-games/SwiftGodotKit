@@ -72,7 +72,7 @@ def review(folder):
              "-s", "scripts/review")
         strict = subprocess.check_output(["make", "--no-print-directory", "-s", "strict-path"],
                                          cwd=ENGINE, env=env, text=True).strip()
-        for lane, editor in (("official", env["GODOT_BIN"]), ("strict", strict)):
+        for lane, editor in (("standard", env["GODOT_BIN"]), ("strict", strict)):
             env["GODOT_BIN"] = editor
             step(lane + "-bridge", ROOT, "scripts/test-bridge")
             step(lane + "-isolation", SG, "scripts/test-runtime-diagnostics",

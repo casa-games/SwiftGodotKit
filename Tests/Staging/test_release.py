@@ -54,6 +54,29 @@ class StackReleaseTests(TestCase):
             self.assertEqual(release.build_environment(self.root),
                              dict(GODOT_BIN="editor", JOBS="3", KIT_BUILD_ROOT=str(self.root / "xcode")))
 
+    def test_clean_release_rechecks_external_editor_with_cloned_inputs(self):
+        native = self.root / "GodotApple"
+        checkout = self.root / "isolated"
+        receipt = Path("build/editors") / self.sha / "editor.json"
+        (native / receipt).parent.mkdir(parents=True)
+        (native / receipt).write_text("trusted")
+        config = checkout / "GodotApple/config/godot.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps(dict(revision=self.sha)))
+        editor = str(native / "external editor")
+        env = {}
+        with patch.object(subprocess, "check_output", return_value=editor + "\n") as host, \
+             patch.object(subprocess, "run") as cloned:
+            release.prepare_editor(self.root, checkout, env)
+            self.assertEqual(host.call_args.kwargs["cwd"], native)
+            self.assertEqual(cloned.call_args.kwargs["cwd"], checkout / "GodotApple")
+            self.assertEqual(env["GODOT_BIN"], editor)
+            self.assertEqual((checkout / "GodotApple" / receipt).read_text(), "trusted")
+            self.assertTrue(cloned.call_args.kwargs["check"])
+            cloned.side_effect = subprocess.CalledProcessError(1, "verify")
+            with self.assertRaises(subprocess.CalledProcessError):
+                release.prepare_editor(self.root, checkout, env)
+
     def test_public_main_must_match(self):
         with self.assertRaisesRegex(ValueError, "main differs"):
             release.checkout(self.root, self.root / "check", {"Example": "a" * 40}, True)
@@ -87,7 +110,7 @@ class StackReleaseTests(TestCase):
     def test_consumer_matches_exact_git_and_godot_revisions(self, verify):
         config = self.root / "GodotApple/config/godot.json"
         config.parent.mkdir(parents=True)
-        engine = dict(version="4.8-stable", revision="a"*40)
+        engine = dict(version="4.9-dev", revision="a"*40)
         config.write_text(json.dumps(engine))
         lock = self.repo / "tools/godot/engine.lock.json"
         lock.parent.mkdir(parents=True)

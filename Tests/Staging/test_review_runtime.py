@@ -12,7 +12,7 @@ class RuntimeReviewTests(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(TemporaryDirectory()))
         self.run_step = self.enterContext(patch.object(review, "run"))
-        self.enterContext(patch.dict(review.os.environ, GODOT_BIN="official", GAME_ROOT=""))
+        self.enterContext(patch.dict(review.os.environ, GODOT_BIN="standard", GAME_ROOT=""))
         self.enterContext(patch.object(subprocess, "check_output", return_value="strict\n"))
         self.revisions = self.enterContext(patch.object(review, "revisions", return_value={"Kit": "a"}))
 
@@ -26,7 +26,7 @@ class RuntimeReviewTests(unittest.TestCase):
                 lanes.append(env["GODOT_BIN"])
         self.run_step.side_effect = trace
         review.review(self.folder)
-        self.assertEqual(lanes, ["official", "strict"])
+        self.assertEqual(lanes, ["standard", "strict"])
         self.assertTrue(self.receipt()["passed"])
 
     def test_early_failure_is_recorded(self):
@@ -56,7 +56,7 @@ class RuntimeReviewTests(unittest.TestCase):
         lock.parent.mkdir(parents=True)
         config = self.folder / "config/godot.json"
         config.parent.mkdir()
-        native = {"version": "4.8-stable", "revision": "abc"}
+        native = {"version": "4.9-dev", "revision": "abc"}
         config.write_text(json.dumps(dict(native, sha256="ignored")))
         def write(repo="a", **fields):
             lock.write_text(json.dumps(dict(repositories={"Kit": repo}, godot=dict(native, **fields))))

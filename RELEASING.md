@@ -48,9 +48,10 @@ as an independent port.
    directory. It builds the engine and bindings concurrently, then runs
    staging, bridge and unit checks. The package, Signal and demo builds
    then use separate Xcode output directories in parallel. Set `JOBS` per
-   worker and `STACK_WORKERS=1` for serial execution on smaller hosts. The official
-   Godot editor, installed SDKs and system package download caches may be
-   reused. No previously staged framework or DerivedData is needed.
+   worker and `STACK_WORKERS=1` for serial execution on smaller hosts. The
+   clean checkout rechecks the external editor against its own inputs and
+   the copied editor receipt. Installed SDKs and download caches may be
+   reused. Both iOS slices and all Xcode products start fresh.
 4. Inspect the printed log directory and `build/clean-stack.json`. It records
    the exact tested revisions, elapsed times and completion date. The local
    rehearsal writes `build/local-stack.json` separately. Failed runs print

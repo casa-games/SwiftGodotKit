@@ -3,7 +3,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from scripts.maintenance import (
-    apple_versions, compare, latest_tag, lookup, modernized_manifest, review,
+    apple_versions, compare, inventory, latest_tag, lookup, modernized_manifest, review,
     verify_candidates, verify_locks,
 )
 
@@ -62,3 +62,19 @@ class MaintenanceTests(TestCase):
     def test_version_comment_does_not_prove_action_revision(self, run):
         with self.assertRaisesRegex(ValueError, "Pinned action revision"):
             lookup("action:actions/checkout@7.0.1#other")
+
+    @patch("scripts.maintenance.ENGINE", dict(version="4.9-dev", upstream_revision="a" * 40,
+                                            revision="b" * 40))
+    @patch("scripts.maintenance.upstream.public_tip", return_value="c" * 40)
+    def test_development_editor_compares_parent_with_master(self, tip):
+        name, current, channel = next(inventory())
+        self.assertEqual(current, "a" * 40)
+        self.assertEqual(compare(name, current, current), "current")
+        self.assertEqual(compare(name, current, lookup(channel)), "review master")
+        self.assertEqual(tip.call_args.args[1:], ("godotengine/godot", "master"))
+        with self.assertRaisesRegex(ValueError, "full Git revision"):
+            compare(name, current, "4.8")
+
+    @patch("scripts.maintenance.ENGINE", dict(version="4.8-stable"))
+    def test_stable_pin_uses_release_channel(self):
+        self.assertEqual(next(inventory()), ("Godot", "4.8", "github:godotengine/godot-builds"))

@@ -1,0 +1,6 @@
+#!/bin/bash
+# Use the same revision and receipt as the embedded runtime.
+set -euo pipefail
+cd "$(dirname "$0")/../../GodotApple"
+export PATH="/opt/homebrew/bin:$PATH"
+exec python3.15 -IB scripts/editor.py verify

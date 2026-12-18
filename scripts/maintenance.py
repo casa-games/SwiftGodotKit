@@ -16,11 +16,11 @@ from xml.etree import ElementTree
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.check_graph import ROOT, SWIFT, pins
-from scripts.stage_runtime import NATIVE
+from scripts import upstream
+from scripts.stage_runtime import GODOT as ENGINE, NATIVE
 
 OUTPUT = Path(subprocess.check_output([ROOT / "scripts/build-root"], text=True).strip()) / "updates"
 APPLE = json.loads((NATIVE / "config/apple.json").read_text())
-ENGINE = json.loads((NATIVE / "config/godot.json").read_text())
 DOCS = SWIFT / "Dependencies/DocC.resolved"
 SIGNAL = ROOT / "Examples/AppleHost"
 DEMO = ROOT / "Samples/AxolotlDemo"
@@ -48,7 +48,10 @@ def latest_tag(raw):
 
 
 def inventory(game=None):
-    yield "Godot", ENGINE["version"].removesuffix("-stable"), "github:godotengine/godot-builds"
+    if ENGINE["version"].endswith("-dev"):
+        yield "Godot master", ENGINE["upstream_revision"], "master:godotengine/godot"
+    else:
+        yield "Godot", ENGINE["version"].removesuffix("-stable"), "github:godotengine/godot-builds"
     for name, (url, state) in pins(DOCS).items():
         yield name, state["version"], "tags:" + url
     spec = (SIGNAL / "project.yml").read_text()
@@ -99,6 +102,8 @@ def apple_versions(data):
 
 def lookup(channel):
     kind, source = channel.split(":", 1)
+    if kind == "master":
+        return upstream.public_tip(NATIVE, source, "master")
     if kind == "tags":
         return latest_tag(run("git", "ls-remote", "--tags", "--refs", source,
                               "refs/tags/[0-9]*", "refs/tags/v[0-9]*"))
@@ -127,6 +132,8 @@ def lookup(channel):
 
 
 def compare(name, current, newest):
+    if name == "Godot master":
+        return "current" if upstream.revision(current) == upstream.revision(newest) else "review master"
     old, new = numbers(current), numbers(newest)
     if old == new:
         return "current"
@@ -236,9 +243,12 @@ def prepare(rows, dest):
 
 
 def show(report):
-    print(f"{'Component':26} {'Selected':12} {'Stable':12} Decision")
+    if "godot" in report:
+        engine = report["godot"]
+        print(f"Godot {engine['version']} at {engine['revision']}")
+    print(f"{'Component':26} {'Selected':12} {'Upstream':12} Decision")
     for row in report["components"]:
-        print(f"{row['name']:26} {row['current']:12} {row.get('latest','—'):12} {row.get('status','offline')}")
+        print(f"{row['name']:26} {row['current'][:12]:12} {row.get('latest','—')[:12]:12} {row.get('status','offline')}")
         if row.get("error"):
             print("  " + row["error"])
 
@@ -259,12 +269,12 @@ def main():
     verify_locks(args.game)
     rows = list(inventory(args.game))
     if args.command == "inventory":
-        show({"components": [dict(name=n, current=v) for n, v, _ in rows]})
+        show({"godot": ENGINE, "components": [dict(name=n, current=v) for n, v, _ in rows]})
         return
     OUTPUT.mkdir(parents=True, exist_ok=True)
     repos = (NATIVE, SWIFT, ROOT) + ((args.game,) if args.game else ())
     commits = {path.resolve().name: run("git", "rev-parse", "HEAD", cwd=path) for path in repos}
-    report = dict(checkedAt=datetime.now(timezone.utc).isoformat(), commits=commits, components=review(rows))
+    report = dict(checkedAt=datetime.now(timezone.utc).isoformat(), commits=commits, godot=ENGINE, components=review(rows))
     show(report)
     dest = Path(tempfile.mkdtemp(prefix="review-", dir=OUTPUT))
     (dest / "report.json").write_text(json.dumps(report, indent=2) + "\n")

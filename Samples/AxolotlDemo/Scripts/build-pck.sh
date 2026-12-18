@@ -1,11 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-editor="${GODOT_BIN:-$(command -v godot || true)}"
-[[ -x "$editor" && "$("$editor" --version)" = 4.8.stable.official.6b1d9928d ]] || {
-    echo "Set GODOT_BIN to the official Godot 4.8 stable editor." >&2
-    exit 1
-}
+editor="$(../../scripts/sample-editor)"
 mkdir -p Resources
 work=$(mktemp -d "$PWD/Resources/export.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -16,4 +12,5 @@ run() {
 }
 run --import
 run --export-pack PCK "$work/main.pck"
+python3.15 -IB ../../scripts/runtime_product.py "$work/main.pck"
 mv "$work/main.pck" Resources/main.pck

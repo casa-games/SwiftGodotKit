@@ -1,12 +1,12 @@
 # Signal
 
-A small SwiftUI host for an interactive Godot 4.8 scene on iPhone. Tap the planet to change its color. The count lives entirely in [the scene](Scene/signal.gd). [SwiftUI](App/SignalApp.swift) shows the value received from Godot and sends a method call to reset it. Even the initial zero is a round trip through the engine.
+A small SwiftUI host for an interactive Godot 4.9 scene on iPhone. Tap the planet to change its color. The count lives entirely in [the scene](Scene/signal.gd). [SwiftUI](App/SignalApp.swift) shows the value received from Godot and sends a method call to reset it. Even the initial zero is a round trip through the engine.
 
 ## Verify locally
 
-Complete the [Kit setup](../../README.md#start-here) through `make stage`.
-With `GODOT_BIN` set to the official 4.8 stable editor, run `./verify.sh` in
-this directory. The script creates and cleans up a disposable iPhone 18 Pro
+Complete the [Kit setup](../../README.md#start-here) through `make runtime`.
+Run `./verify.sh` in this directory. The export checks GodotApple’s pinned
+editor receipt first. The script creates and cleans up a disposable iPhone 18 Pro
 simulator on iOS 27.3. It exports the scene from a clean directory,
 regenerates the Xcode project with its reviewed lock, builds for testing,
 runs XCTest and links an unsigned iPhone Release app.

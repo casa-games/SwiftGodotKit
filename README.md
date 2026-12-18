@@ -1,6 +1,6 @@
 # SwiftGodotKit for iOS
 
-This Casa Games fork embeds a Godot 4.8 game in a SwiftUI app. The app owns
+This Casa Games fork embeds a Godot 4.9 development build in a SwiftUI app. The app owns
 startup and the display lifecycle. The Kit runs the embedded engine on the
 main actor, forwards touch and window events, and lets Swift exchange messages
 with a running scene. It uses [Miguel de Icaza's SwiftGodotKit](https://github.com/migueldeicaza/SwiftGodotKit)
@@ -19,38 +19,37 @@ of the example app.
 
 Use an Apple silicon Mac with macOS 27.3 or newer, Xcode 27.3 (Swift 6.4.4), the
 iOS 27.3 Simulator runtime, XcodeGen 2.49.1, Python 3.15.3 and uv 0.13.16.
-Install the [official Godot 4.8 stable editor](https://github.com/godotengine/godot-builds/releases/tag/4.8-stable).
 Both arm64 slices target iOS 27.3. See [compatibility](COMPATIBILITY.md)
-for the complete tool and dependency list.
+for the exact engine revision, toolchain and dependency list.
 
-Use the same release tag for all three siblings. `v0.1.0` targets 27.2.
-The `v0.2.0` source release targets 27.3. During release preparation, use
-the reviewed main commits until all three public tags have been verified.
-A tag checkout has detached HEAD. Create a branch before making changes.
+Use the three sibling checkouts recorded in the consuming app’s engine lock.
+This development branch uses a pinned Godot source commit. Earlier source
+releases select different engines. Keep each local checkout on its matching
+revision when switching between releases.
 
-```sh
-git clone --branch v0.2.0 --depth 1 https://github.com/casa-games/GodotApple.git
-git clone --branch v0.2.0 --depth 1 https://github.com/casa-games/SwiftGodot.git
-git clone --branch v0.2.0 --depth 1 https://github.com/casa-games/SwiftGodotKit.git
-```
-
-Set `GODOT_BIN` to the executable inside the editor app. Build and stage the
-engine before opening the package in Xcode. The first build downloads the
-pinned Godot source and build tools.
+From the Kit checkout, build the editor once, check the bindings and stage
+the native runtime before opening the package in Xcode.
 
 ```sh
-cd SwiftGodotKit
-export GODOT_BIN=/Applications/Godot.app/Contents/MacOS/Godot
+make -C ../GodotApple editor
 make doctor
-make -C ../GodotApple build
-make stage
+make runtime
 make verify-host
 ```
 
-Stage again after rebuilding the engine. The staging check compares the
-receipt, headers, toolchain and each file digest before replacing the local
-framework. Both the receipt and the framework must come from a trusted build.
-Git ignores the staged files. Retain the engine notices with any redistribution.
+GodotApple owns the editor and XCFramework caches. All games using this
+stack can share the same three sibling checkouts. Leave `GODOT_BIN` unset
+to select the pinned editor automatically. An explicit absolute path must
+match the verified executable's digest and reported version.
+
+Run `make runtime` again after changing native inputs or switching revisions.
+It asks GodotApple to validate, restore or build the matching framework.
+The Kit checks both slices, headers and receipt digests. A matching staged
+framework keeps its files and modification times, so opening a second game
+does not invalidate Xcode inputs. A replacement uses an independent
+copy-on-write clone on APFS, with ordinary copying on other volumes.
+`make stage` rechecks an existing artifact in depth without compiling it.
+Git ignores the staged bytes. Keep the engine notices with any redistribution.
 
 ## Verify the integration
 
@@ -80,8 +79,8 @@ Add both Swift packages locally. Link SwiftGodotKit and embed the dynamic
 SwiftGodot framework in the app. For XcodeGen set `embed: true` on the
 SwiftGodot product, as in [Signal](Examples/AppleHost/project.yml).
 A simulator can load the framework from DerivedData even when the device
-bundle is incomplete. Include a Godot 4.8 pack named `main.pck` in the app
-resources.
+bundle is incomplete. Export `main.pck` with the same verified editor and include it in the
+app resources.
 
 ```swift
 import SwiftUI
@@ -174,7 +173,7 @@ dedicated integration testing.
 ## Runtime regression review
 
 From clean, committed sibling trees with the host already staged and both
-editors installed, run `make review-runtime`. This checks the framework and
+the standard and strict editors prepared, run `make review-runtime`. This checks the framework and
 the staged copy, runs the paired GLES Simulator probe and binding suites,
 and then exercises class identity, method lifetime, bridge round trips,
 signals, memory and math on both editors. The harness records input commits,
