@@ -33,10 +33,12 @@ final class SwiftGodotHostBridge: Node {
 
     override public class var classInitializer: Void {
         let _ = super.classInitializer
-        return MainActor.assumeIsolated { initializeClass }
+        MainActor.assumeIsolated { initializeClass() }
     }
 
-    private static let initializeClass: Void = {
+    private static func initializeClass() {
+        // Match @Godot. A class may register again in the same Swift process.
+        guard swiftGodotShouldInitializeClass(type: SwiftGodotHostBridge.self) else { return }
         let classInfo = ClassInfo<SwiftGodotHostBridge>(name: "SwiftGodotHostBridge")
         let messageArgument = PropInfo(
             propertyType: .dictionary,
@@ -59,7 +61,7 @@ final class SwiftGodotHostBridge: Node {
                 }
             }
         )
-    }()
+    }
 
     private func emitMessageToHostFromGodot(args: borrowing Arguments) -> Variant? {
         guard let first = args.first,

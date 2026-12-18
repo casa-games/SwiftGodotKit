@@ -78,7 +78,21 @@ Run `make -C ../GodotApple strict-editor` once after changing the native
 toolchain or source. Run `make verify-modern` here for the coordinated
 comparison. SwiftGodot checks the official interface and runs its compiled
 extensions on both the standard editor and the verified `deprecated=no`
-editor. The Kit bridge test repeats on both too. It checks core and scene
-registration, three GDScript-created bridge lifetimes and idempotent teardown
-against both Swift and ClassDB. The iOS tests and unsigned Release builds use
-the normal embedded archives. The strict editor is a macOS test tool only.
+editor. The iOS tests and unsigned Release builds use the normal embedded
+archives. The strict editor is a macOS test tool only.
+
+### Bridge lifecycle
+
+Run `make verify-bridge` after building the sibling SwiftGodot host library.
+The fixture keeps one engine and one extension loaded for 100 registrations
+of the manually registered bridge. A process-wide Swift initializer used to
+drop both the method and signal on registration two. Like generated classes,
+the bridge now uses SwiftGodot's per-registration guard. Reading the initializer
+twice must leave exactly one copy of each member.
+
+GDScript creates three instances via ClassDB during the first registration.
+Godot treats later registrations at the editor level as editor-only, so the
+remaining rounds use the same Swift constructor as the app. All 300 instances
+must deliver a Swift signal to GDScript, return exactly one reply to Swift with
+the original view ID, then release their native ID. The test also checks both
+registries on removal, duplicate scene cleanup and the separate core marker.
