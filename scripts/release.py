@@ -16,7 +16,7 @@ import time
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.maintenance import verify_locks
-from scripts.upstream import PROJECTS, STACK, git, head, revision
+from scripts.upstream import PROJECTS, STACK, engine_pin, git, head, revision
 
 KIT = STACK / "SwiftGodotKit"
 PROOF = KIT / "build" / "clean-stack.json"
@@ -176,8 +176,7 @@ def check_consumer(root, game, commits):
     verify_locks(game)
     lock = json.loads((game / path).read_text())
     engine = json.loads((root / "GodotApple/config/godot.json").read_text())
-    if lock["repositories"] != commits or any(
-            lock["godot"][key] != engine[key] for key in ("version", "revision")):
+    if lock["repositories"] != commits or lock.get("godot") != engine_pin(engine):
         raise ValueError(f"{game.name} pins do not match the stack")
 
 

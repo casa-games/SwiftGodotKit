@@ -110,7 +110,7 @@ class StackReleaseTests(TestCase):
     def test_consumer_matches_exact_git_and_godot_revisions(self, verify):
         config = self.root / "GodotApple/config/godot.json"
         config.parent.mkdir(parents=True)
-        engine = dict(version="4.9-dev", revision="a"*40)
+        engine = dict(version="4.9-dev", revision="a"*40, upstream_revision="c"*40)
         config.write_text(json.dumps(engine))
         lock = self.repo / "tools/godot/engine.lock.json"
         lock.parent.mkdir(parents=True)
@@ -121,9 +121,10 @@ class StackReleaseTests(TestCase):
         verify.assert_called_once_with(self.repo)
         with self.assertRaises(ValueError):
             release.check_consumer(self.root, self.repo, {})
-        config.write_text(json.dumps(engine | dict(revision="b"*40)))
-        with self.assertRaises(ValueError):
-            release.check_consumer(self.root, self.repo, self.pins)
+        for key in ("revision", "upstream_revision"):
+            config.write_text(json.dumps(engine | {key: "b"*40}))
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "pins do not match"):
+                release.check_consumer(self.root, self.repo, self.pins)
 
     def test_consumer_pins_must_be_committed_even_if_the_worktree_matches(self):
         lock = self.repo / "tools/godot/engine.lock.json"

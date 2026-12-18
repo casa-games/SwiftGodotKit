@@ -109,10 +109,15 @@ def patch_status(source, patch):
     return "ambiguous" if forward else "context or prerequisite differs"
 
 
+def engine_pin(config):
+    return {key: config[key] for key in ("version", "revision", "upstream_revision")}
+
+
 def engine_info(repo, local, live, source):
     # The engine comes from a release archive, not a Git ancestor of GodotApple.
     lock = json.loads(git(repo, "show", local + ":config/godot.json"))
-    info = dict(version=lock["version"], revision=revision(lock["revision"]), patches={})
+    info = dict(version=lock["version"], revision=revision(lock["revision"]),
+                upstream_revision=revision(lock["upstream_revision"]), patches={})
     if live:
         info["master"] = public_tip(repo, "godotengine/godot", "master")
     if source:
@@ -140,8 +145,7 @@ def consumer(stack, game, repos, engine):
             matches = git(path, "diff", "--quiet", pin, repo["head"], optional=True) is not None
             status = "different revision, identical tree" if matches else "different tree"
         pins[name] = dict(revision=pin, status=status, casaMain=(pin == origin if origin else None))
-    return dict(name=game.name, pins=pins, engineMatches=all(
-        lock["godot"][key] == engine[key] for key in ("version", "revision")))
+    return dict(name=game.name, pins=pins, engineMatches=lock.get("godot") == engine_pin(engine))
 
 
 def collect(stack, live=False, detailed=False, games=(), source=None):

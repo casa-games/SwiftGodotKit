@@ -56,12 +56,13 @@ class RuntimeReviewTests(unittest.TestCase):
         lock.parent.mkdir(parents=True)
         config = self.folder / "config/godot.json"
         config.parent.mkdir()
-        native = {"version": "4.9-dev", "revision": "abc"}
+        native = {"version": "4.9-dev", "revision": "abc", "upstream_revision": "def"}
         config.write_text(json.dumps(dict(native, sha256="ignored")))
         def write(repo="a", **fields):
             lock.write_text(json.dumps(dict(repositories={"Kit": repo}, godot=dict(native, **fields))))
         with patch.dict(review.os.environ, GAME_ROOT=str(self.folder)), patch.object(review, "ENGINE", self.folder):
-            for mismatch in (dict(repo="b"), dict(version="4.9"), dict(revision="xyz")):
+            for mismatch in (dict(repo="b"), dict(version="4.9"), dict(revision="xyz"),
+                             dict(upstream_revision="xyz")):
                 write(**mismatch)
                 with self.assertRaisesRegex(ValueError, "consumer lock"):
                     review.review(self.folder)

@@ -92,24 +92,28 @@ class UpstreamTests(TestCase):
         git(self.repo, "update-ref", "refs/remotes/origin/main", self.base)
         self.assertIsNone(u.cached_tip(self.repo, "origin", "casa-games/SwiftGodotKit"))
         self.file.write_text("dirty\n")
+        native = dict(version="1", revision=self.base, upstream_revision="b"*40)
         for name in ("GodotApple", "SwiftGodot"):
             repo = self.root / name
             init(repo)
             (repo / "config").mkdir()
-            (repo / "config/godot.json").write_text(json.dumps(dict(version="1", revision=self.base)))
+            (repo / "config/godot.json").write_text(json.dumps(native))
             commit(repo, "initial")
         consumer = self.root / "My Game"
         lock = consumer / "tools/godot/engine.lock.json"
         lock.parent.mkdir(parents=True)
         pins = {name: u.head(self.root / name) for name in u.PROJECTS}
         pins["SwiftGodot"] = "f" * 40
-        lock.write_text(json.dumps(dict(repositories=pins, godot=dict(version="1", revision=self.base))))
+        lock.write_text(json.dumps(dict(repositories=pins, godot=native)))
         git(self.repo, "remote", "set-url", "origin", "git@github.com:casa-games/SwiftGodotKit.git")
         with patch.object(u, "public_tip", side_effect=AssertionError):
             report = u.collect(self.root, games=[consumer])
         self.assertTrue(report["repositories"]["SwiftGodotKit"]["dirty"])
         game, = report["consumers"]
         self.assertTrue(game["engineMatches"])
+        for wrong in (dict(native, upstream_revision="c"*40), dict(version="1", revision=self.base)):
+            lock.write_text(json.dumps(dict(repositories=pins, godot=wrong)))
+            self.assertFalse(u.consumer(self.root, consumer, report["repositories"], report["engine"])["engineMatches"])
         self.assertTrue(game["pins"]["SwiftGodotKit"]["casaMain"])
         self.assertEqual(game["pins"]["SwiftGodot"]["status"], "missing commit")
         self.assertEqual(game["pins"]["GodotApple"]["status"], "current HEAD")

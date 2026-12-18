@@ -28,7 +28,7 @@ def verify_consumer(game, checkouts):
     """Review a named lock only when called from a consumer."""
     lock = json.loads((Path(game) / "tools/godot/engine.lock.json").read_text())
     config = json.loads((ENGINE / "config/godot.json").read_text())
-    native = {field: config[field] for field in ("version", "revision")}
+    native = upstream.engine_pin(config)
     if lock.get("repositories") != checkouts or lock.get("godot") != native:
         raise ValueError("Runtime revisions differ from the consumer lock. "
                          "Review unpinned work directly from SwiftGodotKit.")
