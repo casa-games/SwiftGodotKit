@@ -170,3 +170,15 @@ from a host callback defers destruction until the outermost engine operation
 returns. Register fresh handlers if retrying after a failed startup and stop.
 Removing and recreating a native engine inside the same process still needs
 dedicated integration testing.
+
+## Runtime regression review
+
+From clean, committed sibling trees with the host already staged and both
+editors installed, run `make review-runtime`. This checks the framework and
+the staged copy, runs the paired GLES Simulator probe and binding suites,
+and then exercises class identity, method lifetime, bridge round trips,
+signals, memory and math on both editors. The harness records input commits,
+individual logs, durations and pass/fail in a new `build/runtime-reviews`
+directory each time. A changed revision invalidates the review. Set
+`SWIFTGODOT_SCRATCH` to an absolute path for a separate binding build.
+The app's release checks, physical phone runs and upstream PRs remain separate.

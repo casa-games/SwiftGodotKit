@@ -79,3 +79,7 @@ release-check:
 upstream-status upstream-diff:
 	@$(PYTHON) -IB scripts/upstream.py $(@:upstream-%=%) $(if $(filter 1,$(LIVE)),--live) $(if $(filter 1,$(JSON)),--json) \
 	    $(if $(GAME_ROOT),--game "$(GAME_ROOT)") $(if $(GODOT_SOURCE),--godot-source "$(GODOT_SOURCE)")
+
+.PHONY: review-runtime
+review-runtime:
+	$(PYTHON) -IB scripts/review_runtime.py
