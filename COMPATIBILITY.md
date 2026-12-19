@@ -20,7 +20,7 @@ while a consumer still uses a previous revision.
 
 | Owner | Reviewed inputs | How to check them |
 | --- | --- | --- |
-| GodotApple | macOS 27.3 minimum, Xcode 27.3, Apple Swift 6.4.4, macOS and iOS SDKs 27.3, Python 3.15.3, uv 0.13.16 and SCons 4.11.1 | `make doctor` in GodotApple validates the local toolchain. `make verify-artifact` checks each member of both static archives. |
+| GodotApple | macOS 27.3 minimum, Xcode 27.3, Apple Swift 6.4.4, macOS and iOS SDKs 27.3, Python 3.15.3, uv 0.14.0 and SCons 4.11.1 | `make doctor` in GodotApple validates the local toolchain. `make verify-artifact` checks each member of both static archives. |
 | SwiftGodot | SwiftSyntax 604.0.0 and ArgumentParser 1.8.2. DocC also resolves DocC Plugin 1.5.0 and SymbolKit 1.0.0. | Check `Package.resolved` and `Dependencies/DocC.resolved` independently. Run `make verify` and `make build-docs` there. |
 | SwiftGodotKit | XcodeGen 2.49.1, iOS 27.3, a sibling SwiftGodot checkout and the staged engine | Run `make doctor` and `make verify-host` here. The samples compare their package graphs, checkout revisions, compiled binding objects and engine archive with the reviewed inputs. |
 

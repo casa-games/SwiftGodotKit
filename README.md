@@ -18,7 +18,7 @@ both to SwiftUI. Only the Kit and the bindings are Swift package dependencies
 of the example app.
 
 Use an Apple silicon Mac with macOS 27.3 or newer, Xcode 27.3 (Swift 6.4.4), the
-iOS 27.3 Simulator runtime, XcodeGen 2.49.1, Python 3.15.3 and uv 0.13.16.
+iOS 27.3 Simulator runtime, XcodeGen 2.49.1, Python 3.15.3 and uv 0.14.0.
 Both arm64 slices target iOS 27.3. See [compatibility](COMPATIBILITY.md)
 for the engine pins, toolchain and dependency list.
 
