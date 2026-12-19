@@ -20,7 +20,7 @@ of the example app.
 Use an Apple silicon Mac with macOS 27.3 or newer, Xcode 27.3 (Swift 6.4.4), the
 iOS 27.3 Simulator runtime, XcodeGen 2.49.1, Python 3.15.3 and uv 0.13.16.
 Both arm64 slices target iOS 27.3. See [compatibility](COMPATIBILITY.md)
-for the exact engine revision, toolchain and dependency list.
+for the engine pins, toolchain and dependency list.
 
 Use the three sibling checkouts recorded in the consuming app’s engine lock.
 This development branch uses a pinned Godot source commit. Earlier source
@@ -44,7 +44,9 @@ match the verified executable's digest and reported version.
 
 Run `make runtime` again after changing native inputs or switching revisions.
 It asks GodotApple to validate, restore or build the matching framework.
-The Kit checks both slices, headers and receipt digests. A matching staged
+The Kit checks both slices, headers and receipt digests. It also compares
+the full source revision and editor version in SwiftGodot’s
+`Dependencies/godot.json` with GodotApple’s engine pin. A matching staged
 framework keeps its files and modification times, so opening a second game
 does not invalidate Xcode inputs. A replacement uses an independent
 copy-on-write clone on APFS, with ordinary copying on other volumes.

@@ -13,6 +13,10 @@ class StageRuntimeTests(unittest.TestCase):
         self.scratch = TemporaryDirectory()
         self.addCleanup(self.scratch.cleanup)
         root = Path(self.scratch.name)
+        self.bindings = root / "godot.json"
+        self.enterContext(patch("scripts.stage_runtime.BINDINGS", self.bindings))
+        self.editor = f"{GODOT['version'].replace('-', '.')}.custom_build.{ENGINE[:9]}"
+        self.bindings.write_text(json.dumps(dict(revision=ENGINE, version=self.editor)))
         self.source = root / "build" / FRAMEWORK
         self.target = root / FRAMEWORK
         self.receipt = self.source.parent / "libgodot.json"
@@ -50,6 +54,21 @@ class StageRuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "revision"):
             stage(self.source, self.target)
         self.assertTrue((self.target / "existing").exists())
+
+    def test_stale_bindings_block_staging_reuse_and_read_only_checks(self):
+        # Even an identical short revision in the editor string is insufficient.
+        other = ENGINE[:-1] + ("0" if ENGINE[-1] != "0" else "1")
+        self.bindings.write_text(json.dumps(dict(revision=other, version=self.editor)))
+        with self.assertRaisesRegex(ValueError, "SwiftGodot"):
+            stage(self.source, self.target)
+        self.assertTrue((self.target / "existing").exists())
+
+        self.bindings.write_text(json.dumps(dict(revision=ENGINE, version=self.editor)))
+        stage(self.source, self.target)
+        self.bindings.write_text(json.dumps(dict(revision=ENGINE, version="other")))
+        for check in (False, True):
+            with self.subTest(check=check), self.assertRaisesRegex(ValueError, "SwiftGodot"):
+                stage(self.source, self.target, check=check)
 
     def test_symbolic_link(self):
         (self.source / "replacement").symlink_to("Info.plist")

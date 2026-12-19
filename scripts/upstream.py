@@ -175,7 +175,7 @@ def show(report):
     if any("localNonMerges" in ref for repo in report["repositories"].values() for ref in repo["refs"].values()):
         print("Counts include merges. Listed changes exclude merges. ≈ means patch match only, review for reverts.")
     engine = report["engine"]
-    print(f"Godot {engine['version']}  {engine['revision'][:10]}")
+    print(f"Godot {engine['version']}  {engine['revision'][:10]} · upstream base {engine['upstream_revision'][:10]}")
     if "master" in engine:
         print("  godotengine/godot master", engine["master"][:10])
     if "testedAgainst" in engine:

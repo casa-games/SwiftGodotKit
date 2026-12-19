@@ -1,12 +1,22 @@
 # Godot 4.9 development builds on iOS
 
 This branch supports one embedded engine in an arm64 iPhone app on iOS 27.3.
-GodotApple pins the editor and both native slices to the same source. The
-current 4.9-dev revision is `a34b590051552926cac00d93e03d76b5a5b2dba8`.
-Its upstream parent is `a7f39f70ebe0a8a03018e136473c2d10f0d344a7`.
-The fork initializes unavailable native GLES GPU timestamps to zero.
-The expected editor reports `4.9.dev.custom_build.a34b59005`.
+GodotApple pins the editor and both native slices to the same source.
 Both Swift packages compile in Swift 6 language mode.
+
+Use the consumer’s `tools/godot/engine.lock.json` to select the three
+package commits. In the matching GodotApple checkout, `config/godot.json`
+records the full runtime `revision` and the `upstream_revision` it builds on.
+Run `make upstream-status GAME_ROOT=/path/to/app` to compare those pins.
+The 4.9-dev editor reports `4.9.dev.custom_build.` followed by the first
+nine characters of the runtime revision. Staging also checks the full
+revision against SwiftGodot’s generator inputs, even on a cache hit.
+
+Keep Godot’s `master` free of Casa patches. The `casa/runtime` branch carries
+the GLES correction that initializes unavailable GPU timestamps to zero.
+The annotated `casa/archive/*` tags preserve earlier engine revisions.
+Use the locked commits for builds and rollback. The branch tip can move
+while a consumer still uses a previous revision.
 
 | Owner | Reviewed inputs | How to check them |
 | --- | --- | --- |
