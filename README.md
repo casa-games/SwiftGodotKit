@@ -22,20 +22,32 @@ iOS 27.3 Simulator runtime, XcodeGen 2.49.1, Python 3.15.3 and uv 0.14.0.
 Both arm64 slices target iOS 27.3. See [compatibility](COMPATIBILITY.md)
 for the engine pins, toolchain and dependency list.
 
-Use the three sibling checkouts recorded in the consuming app’s engine lock.
-This development branch uses a pinned Godot source commit. Earlier source
-releases select different engines. Keep each local checkout on its matching
-revision when switching between releases.
-
-From the Kit checkout, build the editor once, check the bindings and stage
-the native runtime before opening the package in Xcode.
+To try the standalone samples from release `v0.4.0`, start in an empty
+directory. All three packages share a tag. The native Godot commit is
+recorded separately in `GodotApple/config/godot.json`.
 
 ```sh
+set -e
+for package in GodotApple SwiftGodot SwiftGodotKit; do
+    git clone --depth 1 --branch v0.4.0 "https://github.com/casa-games/${package}.git"
+done
+cd SwiftGodotKit
+make engine-source
+make -C ../GodotApple restore-uv
 make -C ../GodotApple editor
-make doctor
 make runtime
+make doctor
 make verify-host
 ```
+
+For an existing app, select each package commit from its engine lock.
+`make engine-source` creates a shallow sibling `../godot` from the exact
+published Git commits and leaves existing directories alone. It checks the
+generator identity and parent before checking out the runtime. GodotApple
+uses that repository to recreate its two checksum-pinned archives. If you
+already have both commits and their trees, you can instead point
+`GODOT_SOURCE` at that checkout with an absolute path. Keep the verified
+engine and matching bindings together when switching releases.
 
 GodotApple owns the editor and XCFramework caches. All games using this
 stack can share the same three sibling checkouts. Leave `GODOT_BIN` unset

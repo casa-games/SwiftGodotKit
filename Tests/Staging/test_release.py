@@ -96,15 +96,17 @@ class StackReleaseTests(TestCase):
             release.check_remote(self.repo, self.sha, "*")
 
     def test_release_requires_public_complete_proof_of_these_revisions(self):
-        report = dict(version=1, public=True, repositories=self.pins, totalSeconds=32,
+        pin = dict(version="4.9-dev", revision=self.sha, upstream_revision="a" * 40)
+        report = dict(version=2, godot=pin, public=True, repositories=self.pins, totalSeconds=32,
                       verifiedAt="2026-01-01T15:00:00+00:00", seconds=dict.fromkeys(release.LANES, 12))
-        release.check_proof(report, self.pins)
+        release.check_proof(report, self.pins, pin)
         for bad in [dict(public=False), dict(seconds={"host": 3}), dict(repositories={}),
                     dict(verifiedAt="yesterday"), dict(verifiedAt="2026-01-01"), dict(totalSeconds=0),
                     dict(totalSeconds="30"), dict(totalSeconds=1), dict(totalSeconds=float("nan")),
-                    dict(version=2), dict(seconds=dict.fromkeys(release.LANES, -1))]:
+                    dict(version=1), dict(godot={}), dict(godot=pin | {"revision": "b" * 40}),
+                    dict(seconds=dict.fromkeys(release.LANES, -1))]:
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                release.check_proof(report | bad, self.pins)
+                release.check_proof(report | bad, self.pins, pin)
 
     @patch.object(release, "verify_locks")
     def test_consumer_matches_exact_git_and_godot_revisions(self, verify):

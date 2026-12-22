@@ -8,7 +8,10 @@ A repository can receive the next tag without any source changes.
 ## Review the changes
 
 Run the commands from this checkout with its two siblings alongside it.
-Use [the supported tools and editor](COMPATIBILITY.md).
+Use [the supported tools and editor](COMPATIBILITY.md). For a new
+checkout follow [the standalone setup](README.md#start-here). For local
+rehearsals of a pending engine change, provide a sibling `godot` checkout
+or set `GODOT_SOURCE` to the absolute path of your source repository.
 
 | Command | Question |
 | --- | --- |
@@ -44,8 +47,15 @@ as an independent port.
    Check out the public merge commits and confirm the three working trees
    are clean. Leave unmodified siblings at their reviewed main revisions.
 3. Run `make verify-clean LIVE=1`. Each public main must match the current
-   checkout. The command clones the three sources into a new temporary
-   directory. It builds the engine and bindings concurrently, then runs
+   checkout. The command clones all three public sources into a temporary
+   directory. It ignores local `GODOT_SOURCE` overrides and fetches the
+   locked engine and upstream base from GitHub. A patched runtime must be
+   a single child of the upstream base and appear on `casa/runtime` or a
+   published annotated `casa/archive/*` tag. Publish and verify the old
+   archive tag before moving the runtime branch. When the two revisions
+   match, only the official Godot commit is needed.
+
+   The build runs the engine and bindings concurrently, then runs
    staging, bridge and unit checks. The package, Signal and demo builds
    then use separate Xcode output directories in parallel. Set `JOBS` per
    worker and `STACK_WORKERS=1` for serial execution on smaller hosts. The
@@ -53,17 +63,21 @@ as an independent port.
    the copied editor receipt. Installed SDKs and download caches may be
    reused. Both iOS slices and all Xcode products start fresh.
 4. Inspect the printed log directory and `build/clean-stack.json`. It records
-   the exact tested revisions, elapsed times and completion date. The local
+   the three package commits, engine and upstream revisions, elapsed times
+   and completion date. Build records before version 2 lack the engine pins
+   and must be regenerated for this gate. The local
    rehearsal writes `build/local-stack.json` separately. Failed runs print
    the log path and do not replace the last successful record. The logs and
    working directories remain local for diagnosis. Remove the printed
    temporary directory when finished reviewing it.
 5. Check consumer builds independently. Run `make release-check` with
    `GAME_ROOT=/path/to/app` for a consumer using the same engine lock format.
-   The command compares the recorded public proof, clean checkouts, current
-   public main tips and committed consumer engine and Swift package pins. It does not sign or publish.
-6. On approval, publish an annotated tag such as `v0.2.0` at each verified
-   revision. Run `make release-check RELEASE_TAG=v0.2.0` to check all three
+   Even without a consumer, this compares the public build record with
+   the current checkouts, public main tips, binding generator, Swift package
+   locks and both published engine commits. With `GAME_ROOT`, it checks the
+   committed consumer locks too. It does not sign or publish.
+6. On approval, publish an annotated tag such as `v0.4.0` at each verified
+   revision. Run `make release-check RELEASE_TAG=v0.4.0` to check all three
    public tags and their targets. Each ref update is independent. If one
    fails, check the existing targets and complete only the missing tags.
    Never move an existing release tag to repair a partial release.

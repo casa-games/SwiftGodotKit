@@ -15,6 +15,7 @@ import time
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts import engine_source
 from scripts.maintenance import verify_locks
 from scripts.upstream import PROJECTS, STACK, engine_pin, git, head, revision
 
@@ -85,6 +86,17 @@ def build_environment(root):
     return env
 
 
+def prepare_engine(root, env, live):
+    pin = engine_source.read_pin(root)
+    if live:
+        engine_source.fetch(pin, root / "godot")
+        env["GODOT_SOURCE"] = str(root / "godot")
+    else:
+        # Local rehearsals may test an unpublished runtime. Resolve before changing cwd.
+        env["GODOT_SOURCE"] = str(Path(env.get("GODOT_SOURCE") or STACK / "godot").resolve())
+    return pin
+
+
 def prepare_editor(source, root, env):
     """Reuse the verified external tool without bringing old iOS products into a clean build."""
     command = [sys.executable, "-IB", "scripts/editor.py", "verify"]
@@ -121,11 +133,12 @@ def verify_clean(live):
     print(f"Fresh stack and logs · {root}", flush=True)
     checkout(STACK, root, commits, live)
     env = build_environment(root)
+    pin = prepare_engine(root, env, live)
     prepare_editor(STACK, root, env)
     times = run_phases(root, env)
     if snapshot(root) != commits or snapshot(STACK) != commits:
         raise ValueError("Checkout changed during verification")
-    proof = dict(version=1, public=live, repositories=commits, seconds=times,
+    proof = dict(version=2, godot=pin, public=live, repositories=commits, seconds=times,
                  totalSeconds=round(time.monotonic() - start, 2),
                  verifiedAt=datetime.now(timezone.utc).isoformat())
     output = PROOF if live else PROOF.with_name("local-stack.json")
@@ -137,7 +150,7 @@ def verify_clean(live):
     print(f"Verified in {proof['totalSeconds']}s · {output}")
 
 
-def check_proof(proof, commits):
+def check_proof(proof, commits, pin):
     if not isinstance(proof, dict):
         raise ValueError("Expected a public build record")
     times = proof.get("seconds")
@@ -147,7 +160,7 @@ def check_proof(proof, commits):
             or any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0
                    for v in (*times.values(), proof.get("totalSeconds")))
             or proof["totalSeconds"] < max(times.values())
-            or proof.get("version") != 1 or proof.get("public") is not True
+            or proof.get("version") != 2 or proof.get("godot") != pin or proof.get("public") is not True
             or proof.get("repositories") != commits):
         raise ValueError("No matching public proof. Run make verify-clean LIVE=1.")
 
@@ -156,7 +169,7 @@ def check_remote(repo, sha, tag):
     refs = ["refs/heads/main"]
     if tag:
         if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
-            raise ValueError("Use a release tag such as v0.2.0")
+            raise ValueError("Use a release tag such as v0.4.0")
         refs += ["refs/tags/" + tag, "refs/tags/" + tag + "^{}"]
     raw = git(repo, "ls-remote", url(repo.name), *refs)
     actual = {name: oid for oid, name in (row.split("\t") for row in raw.splitlines())}
@@ -185,9 +198,15 @@ def release_check(tag, game):
     if not PROOF.is_file():
         raise ValueError("Missing proof. Run make verify-clean LIVE=1.")
     proof = json.loads(PROOF.read_text())
-    check_proof(proof, commits)
+    pin = engine_source.read_pin(STACK)
+    check_proof(proof, commits, pin)
     if game:
         check_consumer(STACK, game, commits)
+    else:
+        verify_locks()
+    with tempfile.TemporaryDirectory() as scratch:
+        engine_source.fetch(pin, Path(scratch) / "godot", commits_only=True)
+    print(f"Godot {pin['revision']} · upstream {pin['upstream_revision']} · published")
     for name, sha in commits.items():
         check_remote(STACK / name, sha, tag)
         print(f"{name} · {sha} · public main" + (f" · {tag}" if tag else ""))
@@ -197,12 +216,15 @@ def release_check(tag, game):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("source")
     sub.add_parser("clean").add_argument("--live", action="store_true")
     check = sub.add_parser("check")
     check.add_argument("--tag")
     check.add_argument("--game", type=Path)
     args = parser.parse_args()
-    if args.action == "clean":
+    if args.action == "source":
+        engine_source.bootstrap(STACK)
+    elif args.action == "clean":
         verify_clean(args.live)
     else:
         release_check(args.tag, args.game)

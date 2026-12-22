@@ -5,10 +5,10 @@ ifndef GODOT_BIN
 export GODOT_BIN := $(shell PATH="/opt/homebrew/bin:$$PATH" $(PYTHON) -IB ../GodotApple/scripts/editor.py path)
 endif
 export JOBS ?= 4
-.PHONY: help doctor inventory outdated update report test runtime stage verify verify-modern verify-clean verify-stack release-check verify-host verify-bridge probe-metal
+.PHONY: help doctor inventory outdated update report test runtime stage verify verify-modern engine-source verify-clean verify-stack release-check verify-host verify-bridge probe-metal
 
 help:
-	@echo 'doctor  inventory  outdated  update  report  test  runtime  stage  probe-metal  verify-bridge  review-runtime  verify-host  verify  verify-modern  verify-stack  verify-clean  release-check  upstream-status  upstream-diff'
+	@echo 'doctor  inventory  outdated  update  report  test  runtime  stage  probe-metal  verify-bridge  review-runtime  verify-host  verify  verify-modern  verify-stack  engine-source  verify-clean  release-check  upstream-status  upstream-diff'
 
 doctor:
 	$(PYTHON) -IB ../GodotApple/scripts/editor.py verify
@@ -76,6 +76,9 @@ verify-stack:
 	$(MAKE) -C ../GodotApple editor
 	$(MAKE) runtime
 	$(MAKE) verify
+
+engine-source:
+	@$(PYTHON) -IB scripts/release.py source
 
 verify-clean:
 	@$(PYTHON) -IB scripts/release.py clean $(if $(filter 1,$(LIVE)),--live)
