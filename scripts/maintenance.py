@@ -10,13 +10,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.check_graph import ROOT, SWIFT, pins
-from scripts import upstream
+from scripts import consumer_tools, upstream
 from scripts.stage_runtime import GODOT as ENGINE, NATIVE
 
 OUTPUT = Path(subprocess.check_output([ROOT / "scripts/build-root"], text=True).strip()) / "updates"
@@ -52,7 +53,8 @@ def inventory(game=None):
         yield "Godot master", ENGINE["upstream_revision"], "master:godotengine/godot"
     else:
         yield "Godot", ENGINE["version"].removesuffix("-stable"), "github:godotengine/godot-builds"
-    for name, (url, state) in pins(DOCS).items():
+    docs = pins(DOCS)
+    for name, (url, state) in docs.items():
         yield name, state["version"], "tags:" + url
     spec = (SIGNAL / "project.yml").read_text()
     yield "XcodeGen", re.search(r"minimumXcodeGenVersion: ([\d.]+)", spec)[1], "github:yonaskolb/XcodeGen"
@@ -72,12 +74,10 @@ def inventory(game=None):
                 continue
             pin = re.fullmatch(r"([a-zA-Z0-9_.-]+)==([\d.]+)", line.removesuffix("\\").strip())
             if not pin:
-                raise ValueError(f"Expected an exact Python requirement in {path}: {line}")
+                raise ValueError("Expected an exact Python requirement in requirements.txt")
             yield pin[1], pin[2], "pypi:" + pin[1]
     if game:
-        libomp = re.search(r'^LIBOMP = "([\d.]+)"', (game / "tools/toolchain.py").read_text(), re.M)
-        if libomp:
-            yield "libomp", libomp[1], "brew:libomp"
+        yield from consumer_tools.inventory(game, docs)
     for name, key in (("Xcode", "xcode"), ("macOS", "macos"), ("iOS", "ios")):
         yield name, APPLE[key], "apple:" + name
     yield "Swift (upstream)", APPLE["swift"], "swift:releases"
@@ -100,6 +100,20 @@ def apple_versions(data):
     return result
 
 
+def github_release(source):
+    endpoint = f"repos/{source}/releases/latest"
+    try:
+        return json.loads(download("https://api.github.com/" + endpoint))
+    except HTTPError as error:
+        # Repeated checks can exhaust the anonymous GitHub quota. Ask the
+        # installed CLI for the same public record without handling tokens.
+        error.close()
+        if (error.code not in (403, 429) or (error.headers or {}).get("X-RateLimit-Remaining") != "0"
+                or not shutil.which("gh")):
+            raise
+        return json.loads(run("gh", "api", "--hostname", "github.com", endpoint))
+
+
 def lookup(channel):
     kind, source = channel.split(":", 1)
     if kind == "master":
@@ -117,10 +131,13 @@ def lookup(channel):
             raise ValueError(f"Pinned action revision differs from {repo} v{version}")
         return lookup("github:" + repo)
     if kind == "github":
-        release = json.loads(download(f"https://api.github.com/repos/{source}/releases/latest"))
+        release = github_release(source)
         if release["draft"] or release["prerelease"]:
             raise ValueError("Unstable release")
-        return release["tag_name"].removeprefix("v").removesuffix("-stable")
+        tag = release["tag_name"].removeprefix("v").removesuffix("-stable")
+        return tag.removeprefix("jq-") if source == "jqlang/jq" else tag
+    if kind == "npm":
+        return json.loads(download(f"https://registry.npmjs.org/{source}/latest"))["version"]
     if kind == "brew":
         return json.loads(download(f"https://formulae.brew.sh/api/formula/{source}.json"))["versions"]["stable"]
     if kind == "pypi":
@@ -134,7 +151,20 @@ def lookup(channel):
 def compare(name, current, newest):
     if name == "Godot master":
         return "current" if upstream.revision(current) == upstream.revision(newest) else "review master"
-    old, new = numbers(current), numbers(newest)
+    if name == "CMake" and current == "missing":
+        numbers(newest)
+        return "optional tool missing"
+
+    def version(value):
+        # ImageMagick's numeric suffix is a stable patch level.
+        if name == "ImageMagick":
+            match = re.fullmatch(r"(\d+\.\d+\.\d+)-(\d+)", value)
+            if not match:
+                raise ValueError("Expected a stable ImageMagick release with a patch number")
+            return (*numbers(match[1]), int(match[2]))
+        return numbers(value)
+
+    old, new = version(current), version(newest)
     if old == new:
         return "current"
     if old > new:
@@ -172,6 +202,7 @@ def review(rows):
 def verify_locks(game=None):
     expected = pins(SWIFT / "Package.resolved")
     locks = [workspace / "Package.resolved" for workspace in (ROOT, SIGNAL, DEMO)]
+    app_locks = []
     if game:
         app_locks = list((game / "apple").glob("*.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"))
         if not app_locks:
@@ -179,7 +210,8 @@ def verify_locks(game=None):
         locks.extend(app_locks)
     for lock in locks:
         if pins(lock) != expected:
-            raise ValueError(f"Dependency drift in {lock}")
+            raise ValueError("Dependency drift in consumer Xcode lock" if lock in app_locks
+                             else f"Dependency drift in {lock}")
     if not expected.items() <= pins(DOCS).items():
         raise ValueError("Documentation graph has conflicting binding versions")
 
@@ -224,8 +256,14 @@ def verify_candidates(dest, versions):
             raise ValueError(f"{name} resolved to {state['version']} instead of {versions[name]}. Check constraints.")
 
 
+def swift_candidates(rows):
+    """Only the binding package and its documentation graph are editable."""
+    sources = {name: "tags:" + url for name, (url, _) in pins(DOCS).items()}
+    return {r["name"]: r["latest"] for r in rows if sources.get(r["name"]) == r["channel"]}
+
+
 def prepare(rows, dest):
-    versions = {r["name"]: r["latest"] for r in rows}
+    versions = swift_candidates(rows)
     manifest = modernized_manifest((SWIFT / "Package.swift").read_text(), versions)
     with tempfile.TemporaryDirectory(dir=dest) as tmp:
         folder = Path(tmp)
@@ -272,8 +310,9 @@ def main():
         show({"godot": ENGINE, "components": [dict(name=n, current=v) for n, v, _ in rows]})
         return
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    repos = (NATIVE, SWIFT, ROOT) + ((args.game,) if args.game else ())
-    commits = {path.resolve().name: run("git", "rev-parse", "HEAD", cwd=path) for path in repos}
+    commits = {path.name: run("git", "rev-parse", "HEAD", cwd=path) for path in (NATIVE, SWIFT, ROOT)}
+    if args.game:
+        commits["consumer"] = run("git", "rev-parse", "HEAD", cwd=args.game)
     report = dict(checkedAt=datetime.now(timezone.utc).isoformat(), commits=commits, godot=ENGINE, components=review(rows))
     show(report)
     dest = Path(tempfile.mkdtemp(prefix="review-", dir=OUTPUT))

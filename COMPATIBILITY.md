@@ -40,19 +40,40 @@ publishing a release.
 ## Refresh the stack
 
 Run from the root of SwiftGodotKit. The commands share the same release
-inventory. Supply `GAME_ROOT=/absolute/path/to/consumer` for a local consumer
-that declares tool versions in `tools/toolchain.py` and `tools/requirements.txt`.
-The consumer stays outside the public package graph.
+inventory. Supply `GAME_ROOT=/absolute/path/to/consumer` for a local consumer.
+The consumer stays outside the public package graph. Its revision appears as
+`consumer` in the local report. Its checkout name and path stay out of the
+component table.
+
+The app's Xcode lock must still match the bindings exactly. An independent
+`apple/Package.resolved` adds Swift tool dependencies, including transitive
+ones, to the review. Identical pins appear once. A different selection in
+the tools graph gets a separate row. Discovery accepts versioned public
+packages from the Apple and Swift GitHub organizations. Review a new source
+before admitting it to the inventory.
+
+The consumer review reads exact Python pins from `tools/requirements.txt`.
+It reads ImageMagick, jq and sfizz versions from the constants in Python
+release URLs under `tools/` and the Playwright version from the shell
+installer's npm argument. These scripts are never executed. A CMake entry in
+the Brewfile selects the installed version, preferring Apple Silicon Homebrew.
+A missing optional CMake installation is reported separately. Review
+installer changes alongside these checks. A new download source needs a
+matching discovery rule and test.
 
 1. Run `make inventory` offline. Before each change, run `make outdated` to
    compare the recorded upstream engine parent with Godot master and
    the other selected versions with stable releases. A changed master tip
    calls for a source review. The command leaves pins untouched. Include build tools,
    documentation dependencies and pinned GitHub actions. Missing or older
-   upstream data blocks preparation. Retry a failed feed before updating.
+   upstream data blocks preparation. When the anonymous GitHub quota is
+   exhausted, an installed `gh` CLI can fetch the same public release through
+   its existing login. Retry a failed feed before updating.
 2. Run `make update` to repeat discovery, try new direct SwiftPM constraints
    across major version boundaries in a temporary copy and resolve both
-   package graphs. Review its proposed manifest, locks and report. Active
+   package graphs. Only SwiftGodot's package and documentation sources feed
+   the proposed manifest. Consumer tool updates stay in the report for
+   their owner to apply. Review the proposed manifest, locks and report. Active
    files, installed software and system settings stay unchanged. `make report`
    displays the last release check. The JSON also captures local Git revisions.
 3. Review changes in the owning repository. Update tool pins and hashes by

@@ -14,13 +14,19 @@ from scripts.stage_runtime import FRAMEWORK, ROOT, SLICES, build_receipt, digest
 SWIFT = ROOT.parent / "SwiftGodot"
 
 
-def pins(lock):
+def source_pins(lock):
+    """Read a SwiftPM source graph, including independent developer tools."""
     result = {}
     for pin in json.loads(lock.read_text())["pins"]:
         key = pin["identity"]
         if key in result or pin["kind"] != "remoteSourceControl":
             raise ValueError(f"Duplicate or invalid dependency {key}")
         result[key] = (pin["location"], pin["state"])
+    return result
+
+
+def pins(lock):
+    result = source_pins(lock)
     if "swift-syntax" not in result or "swiftgodotbinary" in result:
         raise ValueError("Expected the source provider and its compiler dependencies")
     return result

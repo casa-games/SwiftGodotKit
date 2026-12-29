@@ -18,7 +18,7 @@ doctor:
 	../SwiftGodot/scripts/check-engine-api --godot "$(GODOT_BIN)"
 
 inventory outdated update report:
-	$(PYTHON) -IB scripts/maintenance.py $@ $(if $(GAME_ROOT),--game "$(GAME_ROOT)")
+	@$(PYTHON) -IB scripts/maintenance.py $@ $(if $(GAME_ROOT),--game "$(GAME_ROOT)")
 
 test:
 	$(PYTHON) -EBs -m unittest discover -s Tests/Staging -v
