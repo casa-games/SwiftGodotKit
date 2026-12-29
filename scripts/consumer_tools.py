@@ -59,6 +59,44 @@ def releases(tools):
             yield "Playwright", selected(text, pin[1], "Playwright"), "npm:playwright"
 
 
+def installed(tool, flag, *, directory="/opt/homebrew/bin", prefix=""):
+    exe = shutil.which(tool, path=directory) or shutil.which(tool)
+    if not exe:
+        return "missing"
+    output = subprocess.check_output([exe, flag], text=True, timeout=10)
+    # cwebp also prints the version of libsharpyuv on a separate line.
+    match = re.match(re.escape(prefix) + r"(\d+\.\d+\.\d+)(?:\r?\n|$)", output)
+    if not match:
+        raise ValueError(f"Expected a stable version from {tool}")
+    return match[1]
+
+
+def brew_tools(game):
+    brewfile = game / "Brewfile"
+    if not brewfile.is_file():
+        return
+    packages = set(re.findall(r"""^brew\s+["']([^"']+)["']""", brewfile.read_text(), re.M))
+    if "cmake" in packages:
+        yield "CMake", installed("cmake", "--version", prefix="cmake version "), "brew:cmake"
+    if "webp" in packages:
+        yield "WebP", installed("cwebp", "-version"), "brew:webp"
+    majors = {pkg.removeprefix("node@") for pkg in packages if re.fullmatch(r"node@\d+", pkg)}
+    if "node" in packages or majors:
+        # A consumer can prepend a versioned keg even when the Brewfile
+        # uses the generic formula. Do not accidentally inspect a global alpha.
+        for script in (game / "tools").glob("*.sh"):
+            majors.update(re.findall(r"""^(?:export )?PATH=["']?/opt/homebrew/opt/node@(\d+)/bin:""",
+                                     script.read_text(), re.M))
+        if len(majors) > 1:
+            raise ValueError("Conflicting Node.js majors in Brewfile and tool scripts")
+        major = next(iter(majors), None)
+        keg = f"node@{major}" if major else "node"
+        current = installed("node", "-v", directory=f"/opt/homebrew/opt/{keg}/bin", prefix="v")
+        if major and current != "missing" and current.split(".")[0] != major:
+            raise ValueError(f"Expected Node.js {major} for consumer tools")
+        yield "Node.js (LTS)", current, "node:lts"
+
+
 def inventory(game, shared):
     yield from swift_tools(game / "apple", shared)
     seen = set()
@@ -67,16 +105,4 @@ def inventory(game, shared):
             raise ValueError(f"Duplicate consumer installer for {name}")
         seen.add(name)
         yield name, version, channel
-    brewfile = game / "Brewfile"
-    if brewfile.is_file() and re.search(r"""^brew\s+["']cmake["']""", brewfile.read_text(), re.M):
-        # This formula has no version pin. Inspect the executable the build
-        # would use, preferring Apple Silicon Homebrew over CMake.app.
-        exe = shutil.which("cmake", path="/opt/homebrew/bin") or shutil.which("cmake")
-        current = "missing"
-        if exe:
-            output = subprocess.check_output([exe, "--version"], text=True, timeout=10)
-            match = re.match(r"cmake version (\d+\.\d+\.\d+)\s", output)
-            if not match:
-                raise ValueError("Expected a stable CMake version")
-            current = match[1]
-        yield "CMake", current, "brew:cmake"
+    yield from brew_tools(game)

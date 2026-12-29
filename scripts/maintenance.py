@@ -27,6 +27,7 @@ SIGNAL = ROOT / "Examples/AppleHost"
 DEMO = ROOT / "Samples/AxolotlDemo"
 APPLE_FEED = "https://developer.apple.com/news/releases/rss/releases.rss"
 SWIFT_FEED = "https://www.swift.org/api/v1/install/releases.json"
+NODE_FEED = "https://nodejs.org/dist/index.json"
 WORKFLOW = SWIFT / ".github/workflows/swift.yml"
 
 
@@ -138,6 +139,12 @@ def lookup(channel):
         return tag.removeprefix("jq-") if source == "jqlang/jq" else tag
     if kind == "npm":
         return json.loads(download(f"https://registry.npmjs.org/{source}/latest"))["version"]
+    if channel == "node:lts":
+        versions = [item["version"][1:] for item in json.loads(download(NODE_FEED))
+                    if item["lts"] and re.fullmatch(r"v\d+\.\d+\.\d+", item["version"])]
+        if not versions:
+            raise ValueError("No Node.js LTS release in distribution feed")
+        return max(versions, key=numbers)
     if kind == "brew":
         return json.loads(download(f"https://formulae.brew.sh/api/formula/{source}.json"))["versions"]["stable"]
     if kind == "pypi":
@@ -151,7 +158,7 @@ def lookup(channel):
 def compare(name, current, newest):
     if name == "Godot master":
         return "current" if upstream.revision(current) == upstream.revision(newest) else "review master"
-    if name == "CMake" and current == "missing":
+    if name in ("CMake", "WebP", "Node.js (LTS)") and current == "missing":
         numbers(newest)
         return "optional tool missing"
 

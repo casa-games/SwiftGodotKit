@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import call, patch
 from urllib.error import HTTPError
 
 from scripts import consumer_tools
@@ -87,6 +87,51 @@ class ConsumerToolsTests(TestCase):
         which.return_value = None
         self.assertEqual(next(consumer_tools.inventory(self.root, {}))[1], "missing")
         self.assertEqual(compare("CMake", "missing", "4.5.2"), "optional tool missing")
+
+    @patch("scripts.consumer_tools.subprocess.check_output")
+    @patch("scripts.consumer_tools.shutil.which")
+    def test_browser_tools_use_selected_node_keg_and_webp_encoder(self, which, command):
+        (self.root / "Brewfile").write_text('brew "node"\nbrew "webp"\n')
+        (self.tools / "browser.sh").write_text('export PATH="/opt/homebrew/opt/node@26/bin:$PATH"\n')
+        which.side_effect = lambda tool, path: path + "/" + tool
+        command.side_effect = ["1.6.0\nlibsharpyuv: 0.4.2\n", "v26.15.1\n"]
+        self.assertEqual(list(consumer_tools.brew_tools(self.root)), [
+            ("WebP", "1.6.0", "brew:webp"), ("Node.js (LTS)", "26.15.1", "node:lts"),
+        ])
+        self.assertEqual(command.call_args_list, [
+            call(["/opt/homebrew/bin/cwebp", "-version"], text=True, timeout=10),
+            call(["/opt/homebrew/opt/node@26/bin/node", "-v"], text=True, timeout=10),
+        ])
+
+    @patch("scripts.consumer_tools.subprocess.check_output")
+    @patch("scripts.consumer_tools.shutil.which", return_value="node")
+    def test_node_requires_the_selected_stable_major(self, which, command):
+        (self.root / "Brewfile").write_text('brew "node@26"\n')
+        command.return_value = "v27.0.0-alpha.0.5.0\n"
+        with self.assertRaisesRegex(ValueError, "stable version"):
+            list(consumer_tools.brew_tools(self.root))
+        which.assert_called_once_with("node", path="/opt/homebrew/opt/node@26/bin")
+        command.return_value = "v24.12.0\n"
+        with self.assertRaisesRegex(ValueError, "Expected Node.js 26"):
+            list(consumer_tools.brew_tools(self.root))
+        (self.tools / "browser.sh").write_text('export PATH="/opt/homebrew/opt/node@24/bin:$PATH"\n')
+        with self.assertRaisesRegex(ValueError, "Conflicting Node.js majors"):
+            list(consumer_tools.brew_tools(self.root))
+
+    @patch("scripts.maintenance.download")
+    def test_node_feed_chooses_newest_lts_and_rejects_missing_lts(self, download):
+        download.return_value = json.dumps([
+            {"version": "v27.0.0-alpha.0.5.0", "lts": False},
+            {"version": "v27.0.0", "lts": False},
+            {"version": "v26.9.0", "lts": "Lithium"},
+            {"version": "v26.15.1", "lts": "Lithium"},
+            {"version": "v24.12.0", "lts": "Krypton"},
+        ])
+        self.assertEqual(lookup("node:lts"), "26.15.1")
+        download.assert_called_once_with("https://nodejs.org/dist/index.json")
+        download.return_value = '[{"version":"v27.0.0","lts":false}]'
+        with self.assertRaisesRegex(ValueError, "No Node.js LTS"):
+            lookup("node:lts")
 
     @patch("scripts.maintenance.download")
     def test_provider_release_formats(self, download):

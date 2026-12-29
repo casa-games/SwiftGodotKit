@@ -22,14 +22,14 @@ iOS 27.3 Simulator runtime, XcodeGen 2.49.1, Python 3.15.3 and uv 0.14.0.
 Both arm64 slices target iOS 27.3. See [compatibility](COMPATIBILITY.md)
 for the engine pins, toolchain and dependency list.
 
-To try the standalone samples from release `v0.4.0`, start in an empty
+To try the standalone samples from release `v0.5.0`, start in an empty
 directory. All three packages share a tag. The native Godot commit is
 recorded separately in `GodotApple/config/godot.json`.
 
 ```sh
 set -e
 for package in GodotApple SwiftGodot SwiftGodotKit; do
-    git clone --depth 1 --branch v0.4.0 "https://github.com/casa-games/${package}.git"
+    git clone --depth 1 --branch v0.5.0 "https://github.com/casa-games/${package}.git"
 done
 cd SwiftGodotKit
 make engine-source

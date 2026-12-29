@@ -55,9 +55,13 @@ before admitting it to the inventory.
 The consumer review reads exact Python pins from `tools/requirements.txt`.
 It reads ImageMagick, jq and sfizz versions from the constants in Python
 release URLs under `tools/` and the Playwright version from the shell
-installer's npm argument. These scripts are never executed. A CMake entry in
-the Brewfile selects the installed version, preferring Apple Silicon Homebrew.
-A missing optional CMake installation is reported separately. Review
+installer's npm argument. These scripts are never executed. For CMake, WebP
+and Node.js entries in the Brewfile, the check reads the installed CLI versions,
+preferring Apple Silicon Homebrew. The WebP version comes from `cwebp`.
+Node.js follows the versioned keg selected by the Brewfile or a script's
+leading PATH entry. The comparison uses the newest stable LTS release in
+the [Node distribution index](https://nodejs.org/dist/index.json).
+Missing optional tools are reported separately. Review
 installer changes alongside these checks. A new download source needs a
 matching discovery rule and test.
 

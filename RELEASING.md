@@ -76,8 +76,8 @@ as an independent port.
    the current checkouts, public main tips, binding generator, Swift package
    locks and both published engine commits. With `GAME_ROOT`, it checks the
    committed consumer locks too. It does not sign or publish.
-6. On approval, publish an annotated tag such as `v0.4.0` at each verified
-   revision. Run `make release-check RELEASE_TAG=v0.4.0` to check all three
+6. On approval, publish an annotated tag such as `v0.5.0` at each verified
+   revision. Run `make release-check RELEASE_TAG=v0.5.0` to check all three
    public tags and their targets. Each ref update is independent. If one
    fails, check the existing targets and complete only the missing tags.
    Never move an existing release tag to repair a partial release.

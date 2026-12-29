@@ -169,7 +169,7 @@ def check_remote(repo, sha, tag):
     refs = ["refs/heads/main"]
     if tag:
         if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
-            raise ValueError("Use a release tag such as v0.4.0")
+            raise ValueError("Use a release tag such as v0.5.0")
         refs += ["refs/tags/" + tag, "refs/tags/" + tag + "^{}"]
     raw = git(repo, "ls-remote", url(repo.name), *refs)
     actual = {name: oid for oid, name in (row.split("\t") for row in raw.splitlines())}
